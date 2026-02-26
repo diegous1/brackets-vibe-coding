@@ -30,6 +30,31 @@
     color: #e0e0e0;
 }
 
+.vibe-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vibe-settings-btn {
+    background: transparent;
+    border: none;
+    color: #8e8e8e;
+    font-size: 15px;
+    cursor: pointer;
+    width: 24px;
+    height: 24px;
+    line-height: 24px;
+    text-align: center;
+    transition: all 0.2s;
+}
+
+.vibe-settings-btn:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+}
+
 .vibe-close-btn {
     background: transparent;
     border: none;
@@ -48,6 +73,84 @@
     color: #ffffff;
     background: rgba(255, 255, 255, 0.1);
     border-radius: 4px;
+}
+
+.vibe-hidden {
+    display: none;
+}
+
+.vibe-settings-container {
+    background: #252526;
+    border-bottom: 1px solid #3e3e3e;
+    padding: 12px;
+}
+
+.vibe-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.vibe-settings-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: #bdbdbd;
+}
+
+.vibe-settings-field span {
+    font-weight: 600;
+}
+
+.vibe-settings-field input,
+.vibe-settings-field select {
+    background: #1e1e1e;
+    color: #d4d4d4;
+    border: 1px solid #3e3e3e;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+    outline: none;
+}
+
+.vibe-settings-field input:focus,
+.vibe-settings-field select:focus {
+    border-color: #007acc;
+}
+
+.vibe-settings-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.vibe-settings-save-btn {
+    background: #0e639c;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.vibe-settings-save-btn:hover {
+    background: #1177bb;
+}
+
+.vibe-settings-secondary-btn {
+    background: transparent;
+    color: #d4d4d4;
+    border: 1px solid #4a4a4a;
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.vibe-settings-secondary-btn:hover {
+    background: #2d2d30;
 }
 
 /* Messages container */
@@ -171,6 +274,20 @@
     margin-left: 24px;
 }
 
+.vibe-message.vibe-streaming .vibe-message-content::after {
+    content: "▌";
+    margin-left: 2px;
+    color: #9bc7ea;
+    animation: vibeCaretBlink 1s step-end infinite;
+}
+
+.vibe-message-system .vibe-message-content {
+    background: #4a3a1a;
+    color: #f7e2b8;
+    border: 1px solid #72551f;
+    margin-left: 24px;
+}
+
 /* Loading indicator */
 .vibe-loading .vibe-message-content {
     display: flex;
@@ -202,6 +319,15 @@
     40% {
         transform: scale(1);
         opacity: 1;
+    }
+}
+
+@keyframes vibeCaretBlink {
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0;
     }
 }
 
@@ -262,6 +388,18 @@
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
 }
 
+.vibe-send-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+.vibe-input:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+}
+
 .send-icon {
     display: inline-block;
 }
@@ -292,5 +430,11 @@
     
     .vibe-welcome-icon {
         font-size: 32px;
+    }
+}
+
+@media (max-width: 640px) {
+    .vibe-settings-grid {
+        grid-template-columns: 1fr;
     }
 }

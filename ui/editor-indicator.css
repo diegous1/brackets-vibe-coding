@@ -1,0 +1,28 @@
+.vibe-ai-inline-indicator {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(14, 99, 156, 0.75);
+    background: rgba(14, 99, 156, 0.2);
+    color: #9bc7ea;
+    font-size: 10px;
+    line-height: 1.5;
+    font-family: "Courier New", Courier, monospace;
+    pointer-events: none;
+    white-space: nowrap;
+    animation: vibeInlineIndicatorPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes vibeInlineIndicatorPulse {
+    0% {
+        opacity: 0.65;
+    }
+    50% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0.65;
+    }
+}
