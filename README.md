@@ -43,6 +43,10 @@ You'll need an API key from your preferred LLM provider:
 
 Add your API key in Phoenix Code settings under "Vibe Coding".
 
+You can also open in-extension settings via:
+- `Edit > AI Settings`
+- or the `⚙` button in the AI panel (`Ctrl+I`)
+
 ## Usage
 
 ### Ask AI (`Ctrl+I`)
@@ -97,14 +101,14 @@ Contributions are welcome! Please:
 
 - [x] Basic extension structure
 - [x] Command registration and shortcuts
-- [ ] LLM client implementation
-- [ ] Chat UI panel
-- [ ] Code completion
-- [ ] Refactoring support
+- [x] LLM client implementation
+- [x] Chat UI panel
+- [x] Code completion
+- [x] Refactoring support
 - [ ] Settings panel
 - [ ] Multi-language support
-- [ ] Streaming responses
-- [ ] Context management
+- [x] Streaming responses
+- [x] Context management
 
 ## License
 
