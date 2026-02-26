@@ -11,6 +11,6 @@
   },
   "categories": ["ai", "productivity", "autocomplete"],
   "keywords": ["ai", "llm", "copilot", "cursor", "autocomplete", "vibe-coding", "openai", "anthropic"],
-  "files": ["main.js", "llm/", "ui/", "README.md"],
+  "files": ["main.js", "context/", "llm/", "ui/", "README.md"],
   "i18n": ["en", "pt-br"]
 }
