@@ -2,7 +2,6 @@
  * Phoenix Vibe Coding Extension
  * AI-powered coding assistant for Phoenix Code
  */
-
 define(function (require, exports, module) {
     "use strict";
 
@@ -36,6 +35,7 @@ define(function (require, exports, module) {
 
     /**
      * Get current editor context
+     * @returns {{editor, document, selection, selectedText, cursorPos, fullText, fileName, language}|null}
      */
     function getEditorContext() {
         const editor = EditorManager.getActiveEditor();
@@ -58,15 +58,23 @@ define(function (require, exports, module) {
         };
     }
 
+    /**
+     * Clone a CodeMirror-style position object
+     * @param {{line: number, ch: number}} position
+     * @returns {{line: number, ch: number}}
+     */
     function clonePosition(position) {
-        return {
-            line: position.line,
-            ch: position.ch
-        };
+        return { ...position };
     }
 
     /**
-     * Calculate range end based on start position and existing text
+     * Calculate range end based on start position and inserted text.
+     * For single-line text the end ch is offset from start.ch.
+     * For multi-line text the last line column is absolute (CodeMirror
+     * anchors multi-line replacements from column 0 on subsequent lines).
+     * @param {{line: number, ch: number}} start
+     * @param {string} text
+     * @returns {{line: number, ch: number}}
      */
     function getEndPositionFromText(start, text) {
         const content = String(text || "");
@@ -77,7 +85,6 @@ define(function (require, exports, module) {
                 ch: start.ch + lines[0].length
             };
         }
-
         return {
             line: start.line + lines.length - 1,
             ch: lines[lines.length - 1].length
@@ -86,6 +93,10 @@ define(function (require, exports, module) {
 
     /**
      * Replace a tracked text range anchored at the same start position
+     * @param {object} document
+     * @param {{line: number, ch: number}} start
+     * @param {string} previousText
+     * @param {string} nextText
      */
     function replaceTrackedRange(document, start, previousText, nextText) {
         const previousEnd = getEndPositionFromText(start, previousText);
@@ -94,6 +105,10 @@ define(function (require, exports, module) {
 
     /**
      * Show an inline generation indicator inside the editor
+     * @param {object} editor
+     * @param {{line: number, ch: number}} anchorPos
+     * @param {string} label
+     * @returns {{update: function, clear: function}}
      */
     function createEditorGenerationIndicator(editor, anchorPos, label) {
         try {
@@ -102,16 +117,13 @@ define(function (require, exports, module) {
             if (!doc || !doc.setBookmark) {
                 return createNoopIndicator();
             }
-
             const marker = document.createElement("span");
             marker.className = "vibe-ai-inline-indicator";
             marker.textContent = label || "AI gerando...";
-
             const bookmark = doc.setBookmark(anchorPos, {
                 widget: marker,
                 insertLeft: true
             });
-
             return {
                 update: function (text) {
                     marker.textContent = text;
@@ -129,23 +141,26 @@ define(function (require, exports, module) {
     }
 
     /**
-     * Enrich context with selected extra files
+     * Enrich context with selected extra files.
+     * Returns a shallow clone to avoid mutating the original context object.
+     * @param {object} [context={}]
+     * @returns {object}
      */
     function withAdditionalContext(context = {}) {
-        const enrichedContext = context;
+        const enrichedContext = { ...context };
         const fileContext = ContextManager.buildContext();
-
         if (fileContext) {
             enrichedContext.additionalContext = fileContext;
             const stats = ContextManager.getStats();
             console.log(`Context includes ${stats.fileCount} files (${stats.estimatedTokens} tokens)`);
         }
-
         return enrichedContext;
     }
 
     /**
      * Report command errors in both console and chat panel
+     * @param {string} prefix
+     * @param {Error|*} error
      */
     function reportError(prefix, error) {
         const details = error && error.message ? error.message : String(error || "Unknown error");
@@ -184,16 +199,13 @@ define(function (require, exports, module) {
             console.warn("Another AI generation is already in progress");
             return;
         }
-
         const finalContext = withAdditionalContext(context);
         console.log("Complete triggered", finalContext);
         isEditorGenerationInFlight = true;
-
         const insertionStart = clonePosition(finalContext.cursorPos);
         let appliedText = "";
         let streamedText = "";
         const indicator = createEditorGenerationIndicator(finalContext.editor, insertionStart, "AI completando...");
-
         try {
             const completion = await LLMClient.streamComplete(finalContext, {
                 onToken: (token, fullContent) => {
@@ -204,13 +216,11 @@ define(function (require, exports, module) {
                     indicator.update(`AI completando... ${nextText.length}`);
                 }
             });
-
             if (!completion || !completion.trim()) {
                 replaceTrackedRange(finalContext.editor.document, insertionStart, appliedText, "");
                 console.warn("No completion returned by the model");
                 return;
             }
-
             if (completion !== appliedText) {
                 replaceTrackedRange(finalContext.editor.document, insertionStart, appliedText, completion);
                 appliedText = completion;
@@ -239,17 +249,14 @@ define(function (require, exports, module) {
             console.warn("Another AI generation is already in progress");
             return;
         }
-
         const finalContext = withAdditionalContext(context);
         console.log("Refactor triggered", finalContext);
         isEditorGenerationInFlight = true;
-
         const selectionStart = clonePosition(finalContext.selection.start);
         const originalSelection = finalContext.selectedText;
         let appliedText = originalSelection;
         let streamedText = "";
         const indicator = createEditorGenerationIndicator(finalContext.editor, selectionStart, "AI refatorando...");
-
         try {
             const refactoredCode = await LLMClient.streamRefactor(finalContext, {
                 onToken: (token, fullContent) => {
@@ -260,7 +267,6 @@ define(function (require, exports, module) {
                     indicator.update(`AI refatorando... ${nextText.length}`);
                 }
             });
-
             if (!refactoredCode || !refactoredCode.trim()) {
                 if (appliedText !== originalSelection) {
                     replaceTrackedRange(finalContext.editor.document, selectionStart, appliedText, originalSelection);
@@ -268,7 +274,6 @@ define(function (require, exports, module) {
                 console.warn("No refactor returned by the model");
                 return;
             }
-
             if (refactoredCode !== appliedText) {
                 replaceTrackedRange(finalContext.editor.document, selectionStart, appliedText, refactoredCode);
                 appliedText = refactoredCode;
@@ -297,7 +302,6 @@ define(function (require, exports, module) {
             UIPanel.addMessage(message, "system");
             return;
         }
-
         reportError("Failed to add file to context", new Error(result.error));
     }
 
@@ -340,7 +344,7 @@ define(function (require, exports, module) {
         KeyBindingManager.addBinding(COMMAND_ID_COMPLETE, "Ctrl-Shift-Space");
         KeyBindingManager.addBinding(COMMAND_ID_REFACTOR, "Ctrl-Shift-R");
 
-        console.log("Phoenix Vibe Coding extension loaded! 🎯");
+        console.log("Phoenix Vibe Coding extension loaded!");
     }
 
     // Start extension
