@@ -1,18 +1,17 @@
 /*
  * LLM Client - Main interface for AI providers
  * Supports OpenAI, Anthropic, Groq, and others
+ *
+ * To add a new provider:
+ * 1. Create llm/<name>.js implementing { buildRequest, buildHeaders, parseResponse, parseStreamToken }
+ * 2. Add an entry to the PROVIDERS constant below
+ * 3. Implement provider-specific logic inside buildRequest/buildHeaders/parseResponse/parseStreamToken
  */
-
 define(function (require, exports, module) {
     "use strict";
 
     const PreferencesManager = brackets.getModule("preferences/PreferencesManager");
     const prefs = PreferencesManager.getExtensionPrefs("vibe-coding");
-
-    // Provider modules (to be created)
-    // const OpenAIProvider = require("llm/openai");
-    // const AnthropicProvider = require("llm/anthropic");
-    // const GroqProvider = require("llm/groq");
 
     // Default preferences
     prefs.definePreference("provider", "string", "openai");
@@ -20,11 +19,15 @@ define(function (require, exports, module) {
     prefs.definePreference("model", "string", "gpt-4o-mini");
     prefs.definePreference("temperature", "number", 0.7);
     prefs.definePreference("maxTokens", "number", 2000);
+    /** Default network timeout in milliseconds (30 s). Configurable via preferences. */
+    prefs.definePreference("requestTimeoutMs", "number", 30000);
 
     const SYSTEM_PROMPT = "You are an AI coding assistant integrated into Phoenix Code editor. Help users with code questions, completions, and refactoring. Be concise and practical.";
 
     /**
-     * Available providers configuration
+     * Available providers configuration.
+     * Each entry must have: name {string}, baseURL {string}, models {string[]}
+     * @type {Object.<string, {name: string, baseURL: string, models: string[]}>}
      */
     const PROVIDERS = {
         openai: {
@@ -44,25 +47,34 @@ define(function (require, exports, module) {
         }
     };
 
+    /**
+     * Resolve active request config from preferences
+     * @param {object} [options={}]
+     * @returns {{provider: string, apiKey: string, model: string, temperature: number, maxTokens: number, timeoutMs: number, config: object}}
+     */
     function getActiveRequestConfig(options = {}) {
         const provider = prefs.get("provider");
         const apiKey = prefs.get("apiKey");
         const model = options.model || prefs.get("model");
         const temperature = options.temperature !== undefined ? options.temperature : prefs.get("temperature");
         const maxTokens = options.maxTokens !== undefined ? options.maxTokens : prefs.get("maxTokens");
+        const timeoutMs = options.timeoutMs !== undefined ? options.timeoutMs : prefs.get("requestTimeoutMs");
         const config = PROVIDERS[provider];
-
         if (!apiKey) {
             throw new Error("API key not configured. Please set it in extension settings.");
         }
-
         if (!config) {
             throw new Error(`Unknown provider: ${provider}`);
         }
-
-        return { provider, apiKey, model, temperature, maxTokens, config };
+        return { provider, apiKey, model, temperature, maxTokens, timeoutMs, config };
     }
 
+    /**
+     * Return the REST endpoint for the given provider
+     * @param {string} provider
+     * @param {{baseURL: string}} config
+     * @returns {string}
+     */
     function getEndpoint(provider, config) {
         if (provider === "anthropic") {
             return `${config.baseURL}/messages`;
@@ -70,13 +82,18 @@ define(function (require, exports, module) {
         return `${config.baseURL}/chat/completions`;
     }
 
+    /**
+     * Extract a human-readable error message from a non-OK fetch response
+     * @param {Response} response
+     * @param {string} defaultMessage
+     * @returns {Promise<string>}
+     */
     async function extractErrorMessage(response, defaultMessage) {
         let message = defaultMessage;
         const raw = await response.text();
         if (!raw) {
             return message;
         }
-
         try {
             const parsed = JSON.parse(raw);
             return parsed.error?.message || parsed.message || message;
@@ -86,12 +103,17 @@ define(function (require, exports, module) {
     }
 
     /**
-     * Make API call to LLM provider
+     * Make a non-streaming API call to the configured LLM provider.
+     * Respects the requestTimeoutMs preference via AbortController.
+     * @param {Array<{role: string, content: string}>} messages
+     * @param {object} [options={}]
+     * @returns {Promise<{content: string, model: string, usage: object}>}
      */
     async function callAPI(messages, options = {}) {
         const requestConfig = getActiveRequestConfig(options);
-        const { provider, apiKey, model, temperature, maxTokens, config } = requestConfig;
-
+        const { provider, apiKey, model, temperature, maxTokens, timeoutMs, config } = requestConfig;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
         try {
             const requestBody = buildRequest(provider, {
                 messages,
@@ -99,29 +121,34 @@ define(function (require, exports, module) {
                 temperature,
                 max_tokens: maxTokens
             });
-
             const response = await fetch(getEndpoint(provider, config), {
                 method: "POST",
                 headers: buildHeaders(provider, apiKey),
-                body: JSON.stringify(requestBody)
+                body: JSON.stringify(requestBody),
+                signal: controller.signal
             });
-
             if (!response.ok) {
                 const errorMessage = await extractErrorMessage(response, `API error: ${response.status}`);
                 throw new Error(errorMessage);
             }
-
             const data = await response.json();
             return parseResponse(provider, data);
-
         } catch (error) {
+            if (error.name === "AbortError") {
+                throw new Error(`Request timed out after ${timeoutMs}ms`);
+            }
             console.error("LLM API Error:", error);
             throw error;
+        } finally {
+            clearTimeout(timeoutId);
         }
     }
 
     /**
-     * Build request body for specific provider
+     * Build request body for a specific provider
+     * @param {string} provider
+     * @param {{messages: Array, model: string, temperature: number, max_tokens: number, stream?: boolean}} params
+     * @returns {object}
      */
     function buildRequest(provider, params) {
         const base = {
@@ -129,24 +156,20 @@ define(function (require, exports, module) {
             temperature: params.temperature,
             max_tokens: params.max_tokens
         };
-
         if (params.stream) {
             base.stream = true;
         }
-
         if (provider === "anthropic") {
-            // Anthropic uses system message separately
+            // Anthropic uses system message separately from the messages array
             const systemMessage = params.messages.find(m => m.role === "system");
             const userMessages = params.messages.filter(m => m.role !== "system");
-            
             return {
                 ...base,
                 system: systemMessage?.content || "",
                 messages: userMessages
             };
         }
-
-        // OpenAI and Groq use standard format
+        // OpenAI and Groq use standard messages format
         return {
             ...base,
             messages: params.messages
@@ -154,23 +177,33 @@ define(function (require, exports, module) {
     }
 
     /**
-     * Build headers for specific provider
+     * Build HTTP headers for a specific provider.
+     *
+     * NOTE: The "anthropic-dangerous-direct-browser-access" header is required
+     * because this extension calls the Anthropic API directly from the browser
+     * (no server-side proxy). Anthropic enforces CORS restrictions by default;
+     * this header opts-in to direct browser access. It does not grant any
+     * additional permissions — the API key still controls authorisation.
+     *
+     * @param {string} provider
+     * @param {string} apiKey
+     * @returns {object}
      */
     function buildHeaders(provider, apiKey) {
         const base = {
             "Content-Type": "application/json"
         };
-
         if (provider === "anthropic") {
             return {
                 ...base,
                 "x-api-key": apiKey,
                 "anthropic-version": "2023-06-01",
+                // Required for direct browser-to-Anthropic requests (no proxy).
+                // See: https://docs.anthropic.com/en/api/getting-started#accessing-the-api-from-a-browser
                 "anthropic-dangerous-direct-browser-access": "true"
             };
         }
-
-        // OpenAI and Groq use Bearer auth
+        // OpenAI and Groq use Bearer token auth
         return {
             ...base,
             "Authorization": `Bearer ${apiKey}`
@@ -178,7 +211,10 @@ define(function (require, exports, module) {
     }
 
     /**
-     * Parse response from specific provider
+     * Parse a complete (non-streaming) response payload from the provider
+     * @param {string} provider
+     * @param {object} data
+     * @returns {{content: string, model: string, usage: object}}
      */
     function parseResponse(provider, data) {
         if (provider === "anthropic") {
@@ -186,21 +222,18 @@ define(function (require, exports, module) {
             if (!anthropicText) {
                 throw new Error("Empty response from Anthropic");
             }
-
             return {
                 content: anthropicText,
                 model: data.model,
                 usage: data.usage
             };
         }
-
         const openAIText = data && data.choices && data.choices[0] && data.choices[0].message
             ? data.choices[0].message.content
             : "";
         if (!openAIText) {
             throw new Error("Empty response from provider");
         }
-
         // OpenAI and Groq format
         return {
             content: openAIText,
@@ -209,406 +242,206 @@ define(function (require, exports, module) {
         };
     }
 
-    /**
-     * Build messages list including system prompt and short history
-     */
-    function buildChatMessages(userMessage, context = {}) {
-        const messages = [{ role: "system", content: SYSTEM_PROMPT }];
-        if (Array.isArray(context.history) && context.history.length) {
-            context.history.slice(-10).forEach((message) => {
-                if (!message || !message.content) {
-                    return;
-                }
-
-                if (message.role === "user" || message.role === "assistant") {
-                    messages.push({
-                        role: message.role,
-                        content: String(message.content)
-                    });
-                }
-            });
+/**
+ * Convert an array of chat messages to provider-specific format.
+ * @param {string} provider
+ * @param {Array<{role: string, content: string}>} messages
+ * @param {string} [systemPrompt]
+ * @returns {object} Partial request body with provider-specific message structure
+ */
+function buildChatMessages(provider, messages, systemPrompt) {
+    if (provider === "anthropic") {
+        // Anthropic separates system prompt from messages
+        const result = { messages };
+        if (systemPrompt) {
+            result.system = systemPrompt;
         }
+        return result;
+    }
+    // OpenAI / Groq: system message prepended to messages array
+    const allMessages = systemPrompt
+        ? [{ role: "system", content: systemPrompt }, ...messages]
+        : messages;
+    return { messages: allMessages };
+}
 
-        messages.push({
-            role: "user",
-            content: buildUserMessage(userMessage, context)
-        });
-
-        return messages;
+/**
+ * Stream a chat completion from the provider, yielding text chunks.
+ *
+ * Uses AbortController so the request is automatically cancelled after
+ * `timeoutMs` milliseconds, preventing the extension from hanging
+ * indefinitely when the provider is slow or unreachable.
+ *
+ * @param {object} options
+ * @param {string} options.provider
+ * @param {string} options.apiKey
+ * @param {string} options.model
+ * @param {number} [options.temperature]
+ * @param {number} [options.maxTokens]
+ * @param {number} [options.timeoutMs]
+ * @param {Array<{role: string, content: string}>} options.messages
+ * @param {string} [options.systemPrompt]
+ * @param {function(string): void} onChunk  Called for each text chunk received
+ * @returns {Promise<{model: string, usage: object}>}
+ */
+async function streamChat(options, onChunk) {
+    const { provider, apiKey, model, temperature, maxTokens, timeoutMs, messages, systemPrompt } = options;
+    const config = PROVIDERS[provider];
+    if (!apiKey) {
+        throw new Error("API key not configured. Please set it in extension settings.");
+    }
+    if (!config) {
+        throw new Error(`Unknown provider: ${provider}`);
     }
 
-    function parseStreamToken(provider, payload) {
-        if (!payload) {
-            return "";
-        }
+    const endpoint = getEndpoint(provider, config);
+    const headers = buildHeaders(provider, apiKey);
+    const messagePart = buildChatMessages(provider, messages, systemPrompt);
 
-        if (payload.error) {
-            const errorMessage = payload.error.message || payload.message || "Streaming error from provider";
-            throw new Error(errorMessage);
-        }
-
+    const baseBody = {
+        model,
+        temperature,
+        stream: true,
+        ...messagePart
+    };
+    if (maxTokens !== undefined) {
         if (provider === "anthropic") {
-            if (payload.type === "content_block_delta" && payload.delta && typeof payload.delta.text === "string") {
-                return payload.delta.text;
-            }
-            return "";
+            baseBody.max_tokens = maxTokens;
+        } else {
+            baseBody.max_tokens = maxTokens;
         }
-
-        if (payload.choices && payload.choices[0] && payload.choices[0].delta) {
-            return payload.choices[0].delta.content || "";
-        }
-
-        return "";
     }
 
-    function processSSELines(provider, chunk, onToken, state) {
-        const lines = chunk.split(/\r?\n/);
-        const remainder = lines.pop() || "";
+    // AbortController lets us enforce a hard timeout on the streaming request
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs || 30000);
 
-        lines.forEach((rawLine) => {
-            const line = rawLine.trim();
-            if (!line || !line.startsWith("data:")) {
-                return;
-            }
-
-            const data = line.slice(5).trim();
-            if (!data || data === "[DONE]") {
-                return;
-            }
-
-            let payload;
-            try {
-                payload = JSON.parse(data);
-            } catch (error) {
-                // Ignore malformed chunks and continue stream parsing
-                console.warn("Skipping malformed SSE chunk:", error);
-                return;
-            }
-
-            const token = parseStreamToken(provider, payload);
-            if (token) {
-                state.accumulated += token;
-                if (onToken) {
-                    onToken(token, state.accumulated);
-                }
-            }
+    let response;
+    try {
+        response = await fetch(endpoint, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(baseBody),
+            signal: controller.signal
         });
-
-        return remainder;
+    } catch (err) {
+        clearTimeout(timeoutId);
+        if (err.name === "AbortError") {
+            throw new Error(`Request timed out after ${timeoutMs || 30000}ms`);
+        }
+        throw err;
     }
 
-    /**
-     * Build final user prompt with editor context
-     */
-    function buildUserMessage(userMessage, context = {}) {
-        const sections = [];
-
-        if (context.fileName) {
-            sections.push(`Active file: ${context.fileName}`);
-        }
-
-        if (context.selectedText) {
-            sections.push(`Selection:\n\`\`\`${context.language || ""}\n${context.selectedText}\n\`\`\``);
-        }
-
-        if (context.additionalContext) {
-            sections.push(`Additional project context:\n${context.additionalContext}`);
-        }
-
-        if (!sections.length) {
-            return userMessage;
-        }
-
-        return `${userMessage}\n\n${sections.join("\n\n")}`;
+    if (!response.ok) {
+        clearTimeout(timeoutId);
+        const errMsg = await extractErrorMessage(response, `HTTP ${response.status}`);
+        throw new Error(errMsg);
     }
 
-    /**
-     * Remove markdown fences when model returns code blocks
-     */
-    function normalizeCodeOutput(content) {
-        const text = String(content || "").trim();
-        if (!text) {
-            return "";
-        }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let finalModel = model;
+    let finalUsage = null;
 
-        const fullFence = text.match(/^```[a-zA-Z0-9_+-]*\n([\s\S]*?)\n```$/);
-        if (fullFence) {
-            return fullFence[1].trimEnd();
-        }
-
-        const firstFence = text.match(/```[a-zA-Z0-9_+-]*\n([\s\S]*?)```/);
-        if (firstFence) {
-            return firstFence[1].trim();
-        }
-
-        return text;
-    }
-
-    /**
-     * Split document around cursor for focused completion prompts
-     */
-    function splitAtCursor(fullText, cursorPos) {
-        const safeText = String(fullText || "");
-        const lines = safeText.split("\n");
-        const safeLine = Math.max(0, Math.min(cursorPos.line || 0, lines.length - 1));
-        const safeCh = Math.max(0, Math.min(cursorPos.ch || 0, lines[safeLine].length));
-
-        const beforeLines = lines.slice(0, safeLine);
-        beforeLines.push(lines[safeLine].slice(0, safeCh));
-
-        const afterLines = [lines[safeLine].slice(safeCh)];
-        afterLines.push(...lines.slice(safeLine + 1));
-
-        return {
-            beforeCursor: beforeLines.join("\n"),
-            afterCursor: afterLines.join("\n")
-        };
-    }
-
-    /**
-     * Chat completion - general purpose
-     */
-    async function chat(userMessage, context = {}) {
-        const messages = buildChatMessages(userMessage, context);
-
-        const response = await callAPI(messages);
-        return response.content;
-    }
-
-    /**
-     * Chat completion with streaming tokens
-     */
-    async function streamChat(userMessage, context = {}, handlers = {}) {
-        const messages = buildChatMessages(userMessage, context);
-        const onToken = handlers.onToken;
-
-        if (typeof TextDecoder === "undefined") {
-            const fallback = await chat(userMessage, context);
-            if (onToken) {
-                onToken(fallback, fallback);
-            }
-            return fallback;
-        }
-
-        const requestConfig = getActiveRequestConfig(handlers.options || {});
-        const { provider, apiKey, model, temperature, maxTokens, config } = requestConfig;
-
-        try {
-            const requestBody = buildRequest(provider, {
-                messages,
-                model,
-                temperature,
-                max_tokens: maxTokens,
-                stream: true
-            });
-
-            const response = await fetch(getEndpoint(provider, config), {
-                method: "POST",
-                headers: buildHeaders(provider, apiKey),
-                body: JSON.stringify(requestBody)
-            });
-
-            if (!response.ok) {
-                const errorMessage = await extractErrorMessage(response, `API error: ${response.status}`);
-                throw new Error(errorMessage);
-            }
-
-            if (!response.body || !response.body.getReader) {
-                const fallback = await chat(userMessage, context);
-                if (onToken) {
-                    onToken(fallback, fallback);
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const chunk = decoder.decode(value, { stream: true });
+            const lines = chunk.split("\n");
+            for (const line of lines) {
+                if (!line.startsWith("data: ")) continue;
+                const data = line.slice(6).trim();
+                if (data === "[DONE]") continue;
+                try {
+                    const parsed = JSON.parse(data);
+                    if (provider === "anthropic") {
+                        if (parsed.type === "content_block_delta" && parsed.delta?.text) {
+                            onChunk(parsed.delta.text);
+                        }
+                        if (parsed.type === "message_delta" && parsed.usage) {
+                            finalUsage = parsed.usage;
+                        }
+                        if (parsed.type === "message_start" && parsed.message) {
+                            finalModel = parsed.message.model || finalModel;
+                        }
+                    } else {
+                        const delta = parsed.choices?.[0]?.delta?.content;
+                        if (delta) onChunk(delta);
+                        if (parsed.model) finalModel = parsed.model;
+                        if (parsed.usage) finalUsage = parsed.usage;
+                    }
+                } catch (_) {
+                    // Ignore malformed SSE lines
                 }
-                return fallback;
             }
-
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder("utf-8");
-            const state = { accumulated: "" };
-            let buffer = "";
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) {
-                    break;
-                }
-
-                buffer += decoder.decode(value, { stream: true });
-                buffer = processSSELines(provider, buffer, onToken, state);
-            }
-
-            buffer += decoder.decode();
-            if (buffer) {
-                processSSELines(provider, `${buffer}\n`, onToken, state);
-            }
-
-            return state.accumulated;
-        } catch (error) {
-            console.error("LLM streaming API Error:", error);
-            throw error;
         }
+    } finally {
+        clearTimeout(timeoutId);
+        reader.releaseLock();
     }
 
-    /**
-     * Build completion prompt
-     */
-    function buildCompletePrompt(context) {
-        const { beforeCursor, afterCursor } = splitAtCursor(context.fullText, context.cursorPos || { line: 0, ch: 0 });
+    return { model: finalModel, usage: finalUsage };
+}
 
-        return [
-            "Complete the code at the cursor position.",
-            "Return only the code to insert at the cursor. No markdown and no explanations.",
-            "",
-            `<language>${context.language || "text"}</language>`,
-            "<before_cursor>",
-            beforeCursor,
-            "</before_cursor>",
-            "<after_cursor>",
-            afterCursor,
-            "</after_cursor>"
-        ].join("\n");
-    }
+/**
+ * Build the system prompt for code-generation requests.
+ * @param {string} language  Programming language hint (e.g. "javascript").
+ * @returns {string}
+ */
+function buildSystemPrompt(language) {
+    return [
+        "You are an expert software engineer.",
+        language ? `Respond with ${language} code only.` : "Respond with code only.",
+        "Do not include markdown fences, explanations, or commentary.",
+        "Output only the raw source code."
+    ].join(" ");
+}
 
-    /**
-     * Build refactor prompt
-     */
-    function buildRefactorPrompt(context) {
-        return [
-            "Refactor the selected code to be cleaner and easier to maintain.",
-            "Keep behavior equivalent unless asked otherwise.",
-            "Return only the refactored code, without markdown fences or explanations.",
-            "",
-            `\`\`\`${context.language || "text"}`,
-            context.selectedText || "",
-            "```"
-        ].join("\n");
-    }
+/**
+ * Build a user prompt asking the model to complete code at a cursor position.
+ * @param {string} prefix  Source code before the cursor.
+ * @param {string} suffix  Source code after the cursor.
+ * @param {string} [language]
+ * @returns {string}
+ */
+function buildCompletionPrompt(prefix, suffix, language) {
+    const langHint = language ? ` (${language})` : "";
+    return (
+        `Complete the following code${langHint}. ` +
+        "Output only the code that should replace the <FILL> marker, without any markdown or explanation.\n\n" +
+        `${prefix}<FILL>${suffix}`
+    );
+}
 
-    /**
-     * Code completion
-     */
-    async function complete(context) {
-        const prompt = buildCompletePrompt(context);
-        
-        const response = await chat(prompt, context);
-        return normalizeCodeOutput(response);
-    }
+/**
+ * Remove surrounding markdown code fences from a model response, if present.
+ * @param {string} text
+ * @returns {string}
+ */
+function normalizeCodeOutput(text) {
+    if (typeof text !== "string") return "";
+    // Strip leading/trailing whitespace
+    let result = text.trim();
+    // Remove opening fence (e.g. ```javascript or ```)
+    result = result.replace(/^```[\w]*\n?/, "");
+    // Remove closing fence
+    result = result.replace(/\n?```$/, "");
+    return result;
+}
 
-    /**
-     * Code refactoring
-     */
-    async function refactor(context) {
-        const prompt = buildRefactorPrompt(context);
-        
-        const response = await chat(prompt, context);
-        return normalizeCodeOutput(response);
-    }
-
-    /**
-     * Streaming code completion
-     */
-    async function streamComplete(context, handlers = {}) {
-        const prompt = buildCompletePrompt(context);
-        const response = await streamChat(prompt, context, handlers);
-        return normalizeCodeOutput(response);
-    }
-
-    /**
-     * Streaming code refactoring
-     */
-    async function streamRefactor(context, handlers = {}) {
-        const prompt = buildRefactorPrompt(context);
-        const response = await streamChat(prompt, context, handlers);
-        return normalizeCodeOutput(response);
-    }
-
-    /**
-     * Get available providers
-     */
-    function getProviders() {
-        return PROVIDERS;
-    }
-
-    /**
-     * Get models for a provider
-     */
-    function getModels(provider) {
-        const selectedProvider = provider || prefs.get("provider");
-        return PROVIDERS[selectedProvider] ? [...PROVIDERS[selectedProvider].models] : [];
-    }
-
-    function clampNumber(value, fallback, min, max) {
-        const parsed = Number(value);
-        if (!Number.isFinite(parsed)) {
-            return fallback;
-        }
-        return Math.max(min, Math.min(max, parsed));
-    }
-
-    /**
-     * Update preferences with validation
-     */
-    function updateConfig(partialConfig = {}) {
-        const currentProvider = prefs.get("provider");
-        const provider = partialConfig.provider && PROVIDERS[partialConfig.provider]
-            ? partialConfig.provider
-            : currentProvider;
-
-        const availableModels = getModels(provider);
-        const requestedModel = partialConfig.model !== undefined ? String(partialConfig.model) : prefs.get("model");
-        const model = availableModels.includes(requestedModel)
-            ? requestedModel
-            : (availableModels[0] || requestedModel);
-
-        const temperature = clampNumber(
-            partialConfig.temperature !== undefined ? partialConfig.temperature : prefs.get("temperature"),
-            prefs.get("temperature"),
-            0,
-            2
-        );
-        const maxTokens = Math.round(clampNumber(
-            partialConfig.maxTokens !== undefined ? partialConfig.maxTokens : prefs.get("maxTokens"),
-            prefs.get("maxTokens"),
-            1,
-            16000
-        ));
-
-        prefs.set("provider", provider);
-        prefs.set("model", model);
-        prefs.set("temperature", temperature);
-        prefs.set("maxTokens", maxTokens);
-
-        if (partialConfig.apiKey !== undefined) {
-            prefs.set("apiKey", String(partialConfig.apiKey || "").trim());
-        }
-
-        prefs.save();
-        return getConfig();
-    }
-
-    /**
-     * Get current configuration
-     */
-    function getConfig() {
-        return {
-            provider: prefs.get("provider"),
-            model: prefs.get("model"),
-            temperature: prefs.get("temperature"),
-            maxTokens: prefs.get("maxTokens"),
-            hasApiKey: !!prefs.get("apiKey")
-        };
-    }
-
-    // Public API
-    exports.chat = chat;
-    exports.complete = complete;
-    exports.refactor = refactor;
-    exports.streamChat = streamChat;
-    exports.streamComplete = streamComplete;
-    exports.streamRefactor = streamRefactor;
-    exports.callAPI = callAPI;
-    exports.getProviders = getProviders;
-    exports.getModels = getModels;
-    exports.getConfig = getConfig;
-    exports.updateConfig = updateConfig;
-    exports.PROVIDERS = PROVIDERS;
-});
+module.exports = {
+    PROVIDERS,
+    getActiveRequestConfig,
+    getEndpoint,
+    extractErrorMessage,
+    callAPI,
+    buildRequest,
+    buildHeaders,
+    parseResponse,
+    buildChatMessages,
+    streamChat,
+    buildSystemPrompt,
+    buildCompletionPrompt,
+    normalizeCodeOutput
+};
