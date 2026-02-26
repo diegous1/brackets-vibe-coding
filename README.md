@@ -1,4 +1,4 @@
-# 🎯 Phoenix Vibe Coding
+# 🎯 Brackets (Phoenix) Vibe Coding
 
 AI-powered vibe coding extension for Phoenix Code - experience Cursor or GitHub Copilot-like functionality with seamless LLM integration.
 
