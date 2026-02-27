@@ -1,0 +1,11 @@
+{
+  "name": "vibe-coding-node",
+  "version": "0.2.0",
+  "description": "Node.js LLM bridge for brackets-vibe-coding Phoenix Code extension",
+  "main": "index.js",
+  "private": true,
+  "engines": {
+    "node": ">=16.0.0"
+  },
+  "dependencies": {}
+}
