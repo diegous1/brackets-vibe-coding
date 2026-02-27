@@ -2,12 +2,15 @@
   "name": "github-diegous1-phoenix-vibe-coding",
   "title": "Phoenix Vibe Coding",
   "description": "🎯 AI-powered vibe coding extension for Phoenix Code - like Cursor or GitHub Copilot with LLM integration",
-  "version": "0.1.0",
-  "license": "MIT",
+  "version": "0.2.0",  "license": "MIT",
   "author": "Diego <https://github.com/diegous1>",
   "homepage": "https://github.com/diegous1/phoenix-vibe-coding",
   "engines": {
     "phoenix": ">=3.0.0"
+  },
+    "nodeConfig": {
+    "nodeIsRequired": false,
+    "main": "node/index.js"
   },
   "categories": ["ai", "productivity", "autocomplete"],
   "keywords": ["ai", "llm", "copilot", "cursor", "autocomplete", "vibe-coding", "openai", "anthropic"],
