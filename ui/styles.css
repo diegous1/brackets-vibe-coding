@@ -331,6 +331,47 @@
     }
 }
 
+/* Context toolbar */
+.vibe-context-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    background: #252526;
+    border-top: 1px solid #3e3e3e;
+    flex-wrap: wrap;
+}
+
+.vibe-context-label {
+    font-size: 11px;
+    color: #8e8e8e;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.vibe-context-btn {
+    background: #2d2d30;
+    color: #d4d4d4;
+    border: 1px solid #3e3e3e;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+}
+
+.vibe-context-btn:hover {
+    background: #3e3e42;
+    border-color: #007acc;
+    color: #ffffff;
+}
+
+.vibe-context-count {
+    font-size: 11px;
+    color: #6e6e6e;
+    margin-left: auto;
+}
+
 /* Input container */
 .vibe-input-container {
     display: flex;

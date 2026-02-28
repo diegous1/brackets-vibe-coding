@@ -8,6 +8,7 @@ define(function (require, exports, module) {
 
     const WorkspaceManager = brackets.getModule("view/WorkspaceManager");
     const ExtensionUtils = brackets.getModule("utils/ExtensionUtils");
+    const CommandManager = brackets.getModule("command/CommandManager");
     const LLMClient = require("llm/client");
 
     const PANEL_ID = "vibe-coding-panel";
@@ -76,6 +77,12 @@ define(function (require, exports, module) {
                         </div>
                     </div>
                 </div>
+            </div>
+            <div class="vibe-context-toolbar">
+                <span class="vibe-context-label">Context:</span>
+                <button type="button" id="vibe-add-current-file-btn" class="vibe-context-btn" title="Add current file to context">➕ Current file</button>
+                <button type="button" id="vibe-add-files-btn" class="vibe-context-btn" title="Add files to context...">📁 Add files…</button>
+                <span id="vibe-context-count" class="vibe-context-count" title="Files in context"></span>
             </div>
             <div class="vibe-input-container">
                 <textarea 
@@ -427,6 +434,7 @@ define(function (require, exports, module) {
         if (!panel.isVisible()) {
             panel.show();
         }
+        updateContextCount();
         $panel.find("#vibe-input").focus();
 
         // If code selection was provided, show a compact preview in chat
@@ -457,6 +465,49 @@ define(function (require, exports, module) {
             hide();
         } else {
             show();
+        }
+    }
+
+    /**
+     * Update the context file count in the toolbar
+     */
+    function updateContextCount() {
+        if (!$panel || !$panel.find("#vibe-context-count").length) return;
+        try {
+            const ContextManager = require("context/manager");
+            const files = ContextManager.getFiles ? ContextManager.getFiles() : [];
+            const n = files.length;
+            $panel.find("#vibe-context-count").text(n > 0 ? n + " file(s)" : "").attr("title", n > 0 ? "Files in context: " + files.length : "No files in context");
+        } catch (e) {
+            $panel.find("#vibe-context-count").text("").attr("title", "");
+        }
+    }
+
+    /**
+     * Handle Add current file to context
+     */
+    function handleAddCurrentFile() {
+        if (CommandManager) {
+            CommandManager.execute("vibe-coding.addCurrentFileToContext");
+            setTimeout(updateContextCount, 400);
+        }
+    }
+
+    /**
+     * Handle Add files... (open selector)
+     */
+    async function handleAddFiles() {
+        try {
+            const Selector = require("context/selector");
+            const ContextManager = require("context/manager");
+            const result = await Selector.show(ContextManager);
+            updateContextCount();
+            if (result && result.added > 0) {
+                addMessage("Added " + result.added + " file(s) to context.", "system");
+            }
+        } catch (e) {
+            console.error("[Vibe Coding] Add files failed:", e);
+            addMessage("Could not add files: " + (e.message || e), "system");
         }
     }
 
@@ -494,6 +545,9 @@ define(function (require, exports, module) {
         $panel.find("#vibe-clear-key-btn").on("click", handleClearApiKey);
         $panel.find("#vibe-cancel-settings-btn").on("click", hideSettings);
         $panel.find(".vibe-close-btn").on("click", hide);
+
+        $panel.find("#vibe-add-current-file-btn").on("click", handleAddCurrentFile);
+        $panel.find("#vibe-add-files-btn").on("click", handleAddFiles);
     }
 
     // Public API

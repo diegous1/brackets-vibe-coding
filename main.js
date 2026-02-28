@@ -22,6 +22,7 @@ define(function (require, exports, module) {
 
     const COMMAND_ASK_AI = "vibe-coding.askAI";
     const COMMAND_ADD_FILE = "vibe-coding.addFileToContext";
+    const COMMAND_ADD_CURRENT_FILE = "vibe-coding.addCurrentFileToContext";
     const COMMAND_REFACTOR = "vibe-coding.refactor";
     const NODE_CONNECTOR_ID = "github-diegous1-phoenix-vibe-coding";
 
@@ -97,6 +98,26 @@ define(function (require, exports, module) {
         });
     }
 
+    function handleAddCurrentFileToContext() {
+        const editor = EditorManager.getActiveEditor();
+        const doc = editor && editor.document;
+        const file = doc && doc.file;
+        const fullPath = file && file.fullPath;
+        if (!fullPath) {
+            console.warn("[Vibe Coding] No file open.");
+            return;
+        }
+        ContextManager.addFile(fullPath).then(function (result) {
+            if (result.added) {
+                console.log("[Vibe Coding] Added to context:", fullPath);
+            } else {
+                console.warn("[Vibe Coding] File not added (already in context or skipped):", fullPath);
+            }
+        }).catch(function (err) {
+            console.error("[Vibe Coding] addFile failed:", err);
+        });
+    }
+
     function handleRefactor() {
         getEditorContext().then(function (context) {
             if (!context.selectedText || !context.selectedText.trim()) {
@@ -119,6 +140,7 @@ define(function (require, exports, module) {
 
     CommandManager.register("Ask AI", COMMAND_ASK_AI, handleAskAI);
     CommandManager.register("Add File to Context", COMMAND_ADD_FILE, handleAddFileToContext);
+    CommandManager.register("Add Current File to Context", COMMAND_ADD_CURRENT_FILE, handleAddCurrentFileToContext);
     CommandManager.register("Refactor Selection", COMMAND_REFACTOR, handleRefactor);
 
     const viewMenu = Menus.getMenu(Menus.AppMenuBar.VIEW_MENU);
@@ -128,6 +150,7 @@ define(function (require, exports, module) {
 
     const editMenu = Menus.getMenu(Menus.AppMenuBar.EDIT_MENU);
     if (editMenu) {
+        editMenu.addMenuItem(COMMAND_ADD_CURRENT_FILE);
         editMenu.addMenuItem(COMMAND_ADD_FILE);
         editMenu.addMenuItem(COMMAND_REFACTOR, "Ctrl-Shift-R");
     }
