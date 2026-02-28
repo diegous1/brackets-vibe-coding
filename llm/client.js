@@ -1,11 +1,13 @@
 /*
  * LLM Client - Main interface for AI providers
+ * Uses llm/provider.js for catalogue and preferences; exposes API expected by ui/panel.js
  */
 define(function (require, exports, module) {
     "use strict";
 
     const PreferencesManager = brackets.getModule("preferences/PreferencesManager");
     const prefs = PreferencesManager.getExtensionPrefs("vibe-coding");
+    const provider = require("llm/provider");
 
     prefs.definePreference("provider", "string", "openai");
     prefs.definePreference("apiKey", "string", "");
@@ -16,39 +18,14 @@ define(function (require, exports, module) {
 
     const BASE_SYSTEM_PROMPT = "You are an AI coding assistant integrated into Phoenix Code editor. Help users with code questions, completions, and refactoring. Be concise and practical.";
 
-    const PROVIDERS = {
-        openai: {
-            name: "OpenAI",
-            baseURL: "https://api.openai.com/v1",
-            models: ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"]
-        },
-        anthropic: {
-            name: "Anthropic",
-            baseURL: "https://api.anthropic.com/v1",
-            models: ["claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022", "claude-3-opus-20240229"]
-        },
-        groq: {
-            name: "Groq",
-            baseURL: "https://api.groq.com/openai/v1",
-            models: ["llama-3.3-70b-versatile", "llama-3.1-70b-versatile", "mixtral-8x7b-32768"]
-        }
-    };
+    const PROVIDERS = provider.PROVIDERS || provider.getAll();
 
     function getActiveRequestConfig(options = {}) {
-        const provider = prefs.get("provider");
-        const apiKey = prefs.get("apiKey");
-        const model = options.model || prefs.get("model");
-        const temperature = options.temperature !== undefined ? options.temperature : prefs.get("temperature");
-        const maxTokens = options.maxTokens !== undefined ? options.maxTokens : prefs.get("maxTokens");
-        const timeoutMs = options.timeoutMs !== undefined ? options.timeoutMs : prefs.get("requestTimeoutMs");
-        const config = PROVIDERS[provider];
-        if (!apiKey) throw new Error("API key not configured.");
-        if (!config) throw new Error(`Unknown provider: ${provider}`);
-        return { provider, apiKey, model, temperature, maxTokens, timeoutMs, config };
+        return provider.resolve(options);
     }
 
-    function getEndpoint(provider, config) {
-        return provider === "anthropic" ? `${config.baseURL}/messages` : `${config.baseURL}/chat/completions`;
+    function getEndpoint(providerId, config) {
+        return providerId === "anthropic" ? `${config.baseURL}/messages` : `${config.baseURL}/chat/completions`;
     }
 
     async function extractErrorMessage(response, defaultMessage) {
@@ -84,13 +61,13 @@ You are working on a project with the following structure:
 ${projectTree}` : BASE_SYSTEM_PROMPT;
     }
 
-    async function streamChat(options, onChunk) {
-        const { provider, apiKey, model, temperature, maxTokens, timeoutMs, messages, contextData } = options;
-        const config = PROVIDERS[provider];
+    async function _streamChatInternal(options, onChunk) {
+        const { provider: providerId, apiKey, model, temperature, maxTokens, timeoutMs, messages, contextData } = options;
+        const config = options.config || PROVIDERS[providerId];
         const systemPrompt = _buildDynamicSystemPrompt(contextData?.projectTree);
-        const endpoint = getEndpoint(provider, config);
+        const endpoint = getEndpoint(providerId, config);
         
-        const body = buildRequest(provider, {
+        const body = buildRequest(providerId, {
             messages, model, temperature, max_tokens: maxTokens, stream: true, system: systemPrompt
         });
 
@@ -99,7 +76,7 @@ ${projectTree}` : BASE_SYSTEM_PROMPT;
 
         try {
             const response = await fetch(endpoint, {
-                method: "POST", headers: buildHeaders(provider, apiKey), body: JSON.stringify(body), signal: controller.signal
+                method: "POST", headers: buildHeaders(providerId, apiKey), body: JSON.stringify(body), signal: controller.signal
             });
             if (!response.ok) throw new Error(await extractErrorMessage(response, "API Error"));
 
@@ -117,7 +94,7 @@ ${projectTree}` : BASE_SYSTEM_PROMPT;
                     if (data === "[DONE]") continue;
                     try {
                         const parsed = JSON.parse(data);
-                        if (provider === "anthropic") {
+                        if (providerId === "anthropic") {
                             if (parsed.type === "content_block_delta") onChunk(parsed.delta.text);
                         } else {
                             const delta = parsed.choices?.[0]?.delta?.content;
@@ -131,11 +108,69 @@ ${projectTree}` : BASE_SYSTEM_PROMPT;
         }
     }
 
+    // ─── Public API for ui/panel.js ─────────────────────────────────────────────
+
+    function getProviders() {
+        return provider.getAll();
+    }
+
+    function getModels(providerId) {
+        return provider.getModels(providerId || provider.getActive()) || [];
+    }
+
+    function getConfig() {
+        return {
+            provider: provider.getActive(),
+            model: prefs.get("model"),
+            temperature: prefs.get("temperature"),
+            maxTokens: prefs.get("maxTokens"),
+            hasApiKey: provider.hasApiKey()
+        };
+    }
+
+    function updateConfig(updates) {
+        if (updates.provider !== undefined) prefs.set("provider", updates.provider);
+        if (updates.model !== undefined) prefs.set("model", updates.model);
+        if (updates.temperature !== undefined) prefs.set("temperature", Number(updates.temperature));
+        if (updates.maxTokens !== undefined) prefs.set("maxTokens", Number(updates.maxTokens));
+        if (updates.apiKey !== undefined) prefs.set("apiKey", String(updates.apiKey));
+        return getConfig();
+    }
+
+    async function streamChat(message, context, callbacks) {
+        const history = (context && context.history) || [];
+        const userContent = (context && context.additionalContext)
+            ? `${message}\n\n---\nContext:\n${context.additionalContext}`
+            : message;
+        const messages = [
+            ...history.map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
+            { role: "user", content: userContent }
+        ];
+        const requestConfig = provider.resolve();
+        const contextData = { projectTree: context && context.projectTree };
+        let fullContent = "";
+        const onChunk = (chunk) => {
+            fullContent += chunk || "";
+            if (callbacks && callbacks.onToken) callbacks.onToken(chunk, fullContent);
+        };
+        await _streamChatInternal({
+            ...requestConfig,
+            messages,
+            contextData
+        }, onChunk);
+        if (callbacks && callbacks.onToken) callbacks.onToken(null, fullContent);
+        return fullContent;
+    }
+
     module.exports = {
-        PROVIDERS, getActiveRequestConfig, streamChat,
+        PROVIDERS,
+        getActiveRequestConfig,
+        getProviders,
+        getModels,
+        getConfig,
+        updateConfig,
+        streamChat,
         buildSystemPrompt: (lang) => `You are an expert engineer. Respond with ${lang || "code"} only.`,
-        normalizeCodeOutput: (text) => text.trim().replace(/^```[\w]*
-?/, "").replace(/
-?```$/, "")
+        normalizeCodeOutput: (text) => text.trim().replace(/^```[\w]*\n?/, "").replace(/\n?```$/, "")
     };
 });
