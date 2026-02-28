@@ -123,14 +123,15 @@ define(function (require, exports, module) {
         // Gather project files (scanner respects .gitignore)
         let filePaths = [];
         try {
-            filePaths = await Scanner.getProjectFiles(300);
+            const files = await Scanner.scanProjectFiles(300);
+            filePaths = files.map(f => f.path);
         } catch (e) {
             console.error("[VibeCoding] FileSelector: error scanning project", e);
             return { added: 0, skipped: 0 };
         }
 
         // Already-selected files in context (grey them out / pre-check)
-        const alreadyInContext = contextManager.getFiles ? contextManager.getFiles() : [];
+        const alreadyInContext = (contextManager.getFiles && contextManager.getFiles()) || [];
 
         // Build dialog HTML
         const bodyHTML = _buildDialogHTML(filePaths, rootPath);
@@ -175,7 +176,7 @@ define(function (require, exports, module) {
         for (const fp of checked) {
             try {
                 const result = await contextManager.addFile(fp);
-                if (result && result.success) {
+                if (result && result.added) {
                     added++;
                 } else {
                     skipped++;

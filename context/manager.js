@@ -20,22 +20,28 @@ define(function (require, exports, module) {
         }
 
         async addFile(filePath) {
-            if (this.selectedFiles.includes(filePath)) return;
+            if (this.selectedFiles.includes(filePath)) return { added: false };
 
             try {
                 const scanner = _getScanner();
                 const content = await this._readFile(filePath);
-                
+
                 if (scanner.isMinified(content, filePath)) {
                     console.warn("Skipping minified file:", filePath);
-                    return;
+                    return { added: false };
                 }
 
                 this.selectedFiles.push(filePath);
                 this.fileContents.set(filePath, content);
+                return { added: true };
             } catch (e) {
                 console.error("Error adding file to context:", e);
+                return { added: false };
             }
+        }
+
+        getFiles() {
+            return this.selectedFiles.slice();
         }
 
         removeFile(filePath) {

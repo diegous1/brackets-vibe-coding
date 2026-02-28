@@ -1,12 +1,10 @@
 define(function (require, exports, module) {
     "use strict";
 
-    const ProjectScanner = require("context/scanner");
+    const scanner = require("context/scanner");
 
     function runTests() {
         console.log("🚀 Starting Scanner Tests...");
-
-        const scanner = new ProjectScanner();
 
         // Test 1: isMinified
         console.log("--- Test: isMinified ---");
