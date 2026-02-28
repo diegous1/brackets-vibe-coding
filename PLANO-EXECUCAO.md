@@ -148,3 +148,15 @@ Ordem sugerida: **0.1 → 0.3 → 0.5** (main + client + wiring de contexto); de
 Em seguida, ajustar **llm/client.js** para expor a API que o **ui/panel.js** espera, e garantir que o **panel** repasse **projectTree** e **additionalContext** para o client.
 
 Com isso a extensão sobe, o Ask AI funciona com contexto de projeto e arquivos, e você tem uma base estável para iterar (RAG, completions, refactor) e para o futuro editor AI-first.
+
+---
+
+## 8. Implementação realizada (Fase 0)
+
+- **main.js:** Comandos registrados (Ask AI `Ctrl+I`, Add File to Context, Refactor `Ctrl+Shift+R`); coleta de contexto (arquivo ativo, seleção, project tree, `buildContext()`); abertura do painel com `Panel.show(context)`; NodeConnector criado em desktop com ID `github-diegous1-phoenix-vibe-coding`.
+- **llm/client.js:** Passa a usar `llm/provider.js` para catálogo; expõe `getProviders()`, `getModels()`, `getConfig()`, `updateConfig()`, `streamChat(message, context, { onToken })`; streaming interno renomeado para `_streamChatInternal`.
+- **context/manager.js:** `addFile()` retorna `{ added: true/false }`; novo método `getFiles()`.
+- **context/selector.js:** Usa `Scanner.scanProjectFiles(300)` e extrai paths; usa `contextManager.getFiles()` e `result.added` para contagem.
+- **context/scanner.test.js:** Usa singleton `require("context/scanner")` em vez de `new ProjectScanner()`.
+
+Próximo passo: testar no Phoenix (create.phcode.dev → Load Project As Extension) e validar Ask AI com projeto aberto.
