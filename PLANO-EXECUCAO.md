@@ -85,13 +85,13 @@ Ordem sugerida: **0.1 → 0.3 → 0.5** (main + client + wiring de contexto); de
 
 ---
 
-### Fase 1 — Consolidar Context Intelligence (já quase pronta)
+### Fase 1 — Consolidar Context Intelligence ✅ (implementada)
 
 - Garantir que, ao usar “Ask AI”, o prompt enviado ao LLM inclua:
   - Project structure (file tree).
   - Conteúdo dos arquivos selecionados para contexto, com chunking quando > 2000 chars.
 - Opcional: comando “Add files to context” que abre o seletor de arquivos (selector) e adiciona ao ContextManager; botão ou atalho no painel para “Add current file”.
-- Testar em projeto real (com node_modules, .git) e validar que .min.js e pastas ignoradas não entram.
+- Testar em projeto real (com node_modules, .git) e validar que .min.js e pastas ignoradas não entram. _(a fazer pelo usuário)_
 
 ---
 
