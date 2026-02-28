@@ -1,7 +1,7 @@
 /**
  * Project File Scanner
  * Scans the project tree respecting .gitignore rules.
- * Provides shouldIgnore(filePath) and getProjectFiles() for context-aware file selection.
+ * Provides isMinified(), generateFileTree(), shouldIgnore() and scanProjectFiles().
  */
 define(function (require, exports, module) {
     "use strict";
@@ -23,7 +23,8 @@ define(function (require, exports, module) {
         "*.map",
         "*.lock",
         "package-lock.json",
-        "yarn.lock"
+        "yarn.lock",
+        ".nyc_output"
     ];
 
     // Extensions considered as binary/non-useful for LLM context
@@ -39,30 +40,16 @@ define(function (require, exports, module) {
 
     class ProjectScanner {
         constructor() {
-            /** @type {string[]} Raw lines from .gitignore */
             this._gitignorePatterns = [];
-            /** @type {string|null} Project root path cached */
             this._projectRoot = null;
-            /** @type {boolean} Whether gitignore has been loaded for current project */
             this._loaded = false;
         }
 
-        /**
-         * Load and parse the project's .gitignore file.
-         * Must be called before shouldIgnore / getProjectFiles.
-         * @returns {Promise<void>}
-         */
         async load() {
             const projectRoot = ProjectManager.getProjectRoot();
-            if (!projectRoot) {
-                this._gitignorePatterns = [];
-                this._loaded = true;
-                return;
-            }
-
+            if (!projectRoot) return;
+            
             const rootPath = projectRoot.fullPath;
-
-            // Reset if project changed
             if (rootPath !== this._projectRoot) {
                 this._gitignorePatterns = [];
                 this._projectRoot = rootPath;
@@ -75,32 +62,37 @@ define(function (require, exports, module) {
                 const content = await this._readFile(rootPath + ".gitignore");
                 this._gitignorePatterns = this._parseGitignore(content);
             } catch (e) {
-                // .gitignore not found or unreadable — proceed with defaults only
                 this._gitignorePatterns = [];
             }
-
             this._loaded = true;
         }
 
         /**
-         * Determine whether a given file path should be ignored.
-         * Checks default patterns, binary extensions, and .gitignore rules.
-         * @param {string} filePath - Absolute or project-relative path
-         * @returns {boolean}
+         * Checks if a file is minified based on content or extension.
          */
+        isMinified(content, filePath) {
+            if (filePath && filePath.endsWith(".min.js")) return true;
+            if (!content) return false;
+            
+            const lines = content.split("
+");
+            const avgLineLength = content.length / lines.length;
+            const spaceCount = (content.match(/ /g) || []).length;
+            const spaceRatio = spaceCount / content.length;
+
+            // Large content, very long lines, or low space density
+            return content.length > 10240 && avgLineLength > 200 && spaceRatio < 0.1;
+        }
+
         shouldIgnore(filePath) {
             const normalized = filePath.replace(/\\/g, "/");
-
-            // Check binary extension
             const ext = this._getExtension(normalized);
             if (BINARY_EXTENSIONS.includes(ext)) return true;
 
-            // Check default patterns
             for (const pattern of DEFAULT_IGNORE_PATTERNS) {
                 if (this._matchPattern(normalized, pattern)) return true;
             }
 
-            // Check .gitignore patterns
             for (const pattern of this._gitignorePatterns) {
                 if (this._matchPattern(normalized, pattern)) return true;
             }
@@ -108,143 +100,108 @@ define(function (require, exports, module) {
             return false;
         }
 
-        /**
-         * Recursively scan the project and return all non-ignored file paths.
-         * @param {number} [maxFiles=200] - Safety limit to avoid huge projects
-         * @returns {Promise<string[]>} List of absolute file paths
-         */
-        async getProjectFiles(maxFiles = 200) {
+        async scanProjectFiles(maxFiles = 100) {
             await this.load();
-
             const projectRoot = ProjectManager.getProjectRoot();
             if (!projectRoot) return [];
 
             const files = [];
-            await this._scanDirectory(projectRoot.fullPath, files, maxFiles);
+            await this._scanRecursive(projectRoot.fullPath, files, maxFiles);
             return files;
         }
 
-        /**
-         * Force reload of .gitignore (e.g., after project switch)
-         */
-        invalidate() {
-            this._loaded = false;
-            this._gitignorePatterns = [];
-            this._projectRoot = null;
-        }
-
-        // ─── Private Helpers ────────────────────────────────────────────────────
-
-        /**
-         * Recursively scan a directory, collecting file paths.
-         * @param {string} dirPath
-         * @param {string[]} accumulator
-         * @param {number} maxFiles
-         * @returns {Promise<void>}
-         */
-        async _scanDirectory(dirPath, accumulator, maxFiles) {
-            if (accumulator.length >= maxFiles) return;
+        async _scanRecursive(dirPath, accumulator, limit) {
+            if (accumulator.length >= limit) return;
 
             const entries = await this._readDirectory(dirPath);
-
             for (const entry of entries) {
-                if (accumulator.length >= maxFiles) break;
-
-                const entryPath = entry.fullPath || (dirPath + entry.name + (entry.isDirectory ? "/" : ""));
-
-                if (this.shouldIgnore(entryPath)) continue;
+                if (accumulator.length >= limit) break;
+                
+                const path = entry.fullPath;
+                if (this.shouldIgnore(path)) continue;
 
                 if (entry.isDirectory) {
-                    await this._scanDirectory(entryPath, accumulator, maxFiles);
+                    await this._scanRecursive(path, accumulator, limit);
                 } else {
-                    accumulator.push(entryPath);
+                    const content = await this._readFile(path);
+                    if (!this.isMinified(content, path)) {
+                        accumulator.push({ path, content });
+                    }
                 }
             }
         }
 
-        /**
-         * Parse a .gitignore file content into pattern strings.
-         * Strips comments and blank lines.
-         * @param {string} content
-         * @returns {string[]}
-         */
+        async generateFileTree(maxDepth = 4) {
+            const projectRoot = ProjectManager.getProjectRoot();
+            if (!projectRoot) return "No project open.";
+
+            let tree = projectRoot.name + "/
+";
+            tree += await this._buildTreeString(projectRoot.fullPath, "", 0, maxDepth);
+            return tree;
+        }
+
+        async _buildTreeString(dirPath, indent, depth, maxDepth) {
+            if (depth >= maxDepth) return "";
+            
+            let result = "";
+            const entries = await this._readDirectory(dirPath);
+            
+            entries.sort((a, b) => (b.isDirectory - a.isDirectory) || a.name.localeCompare(b.name));
+
+            for (let i = 0; i < entries.length; i++) {
+                const entry = entries[i];
+                if (this.shouldIgnore(entry.fullPath)) continue;
+
+                const isLast = i === entries.length - 1;
+                const connector = isLast ? "└── " : "├── ";
+                const dirIcon = entry.isDirectory ? "📁 " : "";
+                
+                result += indent + connector + dirIcon + entry.name + "
+";
+                
+                if (entry.isDirectory) {
+                    const nextIndent = indent + (isLast ? "    " : "│   ");
+                    result += await this._buildTreeString(entry.fullPath, nextIndent, depth + 1, maxDepth);
+                }
+            }
+            return result;
+        }
+
         _parseGitignore(content) {
-            return content
-                .split("\n")
+            return content.split("
+")
                 .map(line => line.trim())
                 .filter(line => line && !line.startsWith("#"));
         }
 
-        /**
-         * Match a file path against a single gitignore-style pattern.
-         * Supports:
-         *   - Glob wildcards: * (single segment) and ** (multi-segment)
-         *   - Directory suffix: pattern ending with /
-         *   - Negation patterns (!) are skipped (not supported)
-         * @param {string} filePath
-         * @param {string} pattern
-         * @returns {boolean}
-         */
-        _matchPattern(filePath, pattern) {
-            // Skip negation patterns
-            if (pattern.startsWith("!")) return false;
-
-            // Strip trailing slash (directory marker) — still match on path segment
-            const cleanPattern = pattern.replace(/\/$/, "");
-
-            // Convert glob to regex
-            const regexStr = cleanPattern
-                .replace(/[.+^${}()|[\]\\]/g, "\\$&") // escape special regex chars
-                .replace(/\*\*/g, "__DOUBLE_STAR__")
-                .replace(/\*/g, "[^/]*")
-                .replace(/__DOUBLE_STAR__/g, ".*");
-
-            // Match anywhere in the path (handles both absolute and relative)
-            try {
-                const regex = new RegExp(`(^|/)${regexStr}(/|$)`);
-                return regex.test(filePath);
-            } catch (e) {
-                return false;
-            }
+        _matchPattern(path, pattern) {
+            const regexStr = pattern
+                .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+                .replace(/\*\*/g, ".*")
+                .replace(/\*/g, "[^/]*");
+            const regex = new RegExp(`(^|/)${regexStr}(/|$)`);
+            return regex.test(path);
         }
 
-        /**
-         * Get the lowercase extension of a file path.
-         * @param {string} filePath
-         * @returns {string} e.g. ".js"
-         */
-        _getExtension(filePath) {
-            const lastDot = filePath.lastIndexOf(".");
-            const lastSlash = Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"));
-            if (lastDot > lastSlash && lastDot !== -1) {
-                return filePath.substring(lastDot).toLowerCase();
-            }
-            return "";
+        _getExtension(path) {
+            const lastDot = path.lastIndexOf(".");
+            return lastDot !== -1 ? path.substring(lastDot).toLowerCase() : "";
         }
 
-        /**
-         * Read a file and return its text content.
-         * @param {string} filePath
-         * @returns {Promise<string>}
-         */
-        _readFile(filePath) {
+        _readFile(path) {
             return new Promise((resolve, reject) => {
-                const file = FileSystem.getFileForPath(filePath);
+                const file = FileSystem.getFileForPath(path);
                 file.read((err, content) => {
-                    if (err) reject(new Error(`Cannot read ${filePath}: ${err}`));
+                    if (err) reject(err);
                     else resolve(content);
                 });
             });
         }
 
-        /**
-         * Read directory entries.
-         * @param {string} dirPath
-         * @returns {Promise<Array>}
-         */
-        _readDirectory(dirPath) {
+        _readDirectory(path) {
             return new Promise((resolve) => {
-                const dir = FileSystem.getDirectoryForPath(dirPath);
+                const dir = FileSystem.getDirectoryForPath(path);
                 dir.getContents((err, contents) => {
                     if (err || !contents) resolve([]);
                     else resolve(contents);
@@ -253,6 +210,5 @@ define(function (require, exports, module) {
         }
     }
 
-    // Export singleton — same pattern as context/manager.js
     module.exports = new ProjectScanner();
 });
