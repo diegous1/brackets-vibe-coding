@@ -160,3 +160,16 @@ Com isso a extensão sobe, o Ask AI funciona com contexto de projeto e arquivos,
 - **context/scanner.test.js:** Usa singleton `require("context/scanner")` em vez de `new ProjectScanner()`.
 
 Próximo passo: testar no Phoenix (create.phcode.dev → Load Project As Extension) e validar Ask AI com projeto aberto.
+
+---
+
+## 9. Implementação Fase 1 — Consolidar Context Intelligence
+
+- **main.js:** Comando "Add Current File to Context" (`vibe-coding.addCurrentFileToContext`) que adiciona o arquivo ativo ao ContextManager; item no menu Edit.
+- **ui/panel.js:** Barra de contexto acima do input com:
+  - **➕ Current file** — executa o comando para adicionar o arquivo atual ao contexto; atualiza o contador após 400 ms.
+  - **📁 Add files…** — abre o seletor de arquivos (context/selector), adiciona os selecionados ao contexto, atualiza o contador e mostra mensagem de sistema com quantidade adicionada.
+  - **Indicador "N file(s)"** — exibe a quantidade de arquivos no contexto (via `ContextManager.getFiles().length`); atualizado ao abrir o painel e após adicionar arquivos.
+- **ui/styles.css:** Estilos para `.vibe-context-toolbar`, `.vibe-context-btn`, `.vibe-context-count`.
+
+Com isso, o usuário pode gerir o contexto direto no painel (Ask AI) e ver quantos arquivos estão incluídos. O prompt enviado ao LLM já inclui project structure (file tree) e conteúdo dos arquivos selecionados com chunking (manager + client).
