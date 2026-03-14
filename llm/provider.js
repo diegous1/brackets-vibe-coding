@@ -62,12 +62,13 @@ define(function (require, exports, module) {
             docsURL:   "https://openrouter.ai/keys"
         },
         ollama: {
-            name:      "Ollama (Local)",
-            baseURL:   "http://localhost:11434/v1",
-            models:    ["llama3", "codellama", "mistral", "deepseek-coder"],
-            streaming: true,
-            format:    "openai",
-            docsURL:   "https://ollama.com"
+            name:           "Ollama (Local)",
+            baseURL:        "http://localhost:11434/v1",
+            models:         ["llama3", "codellama", "mistral", "deepseek-coder"],
+            streaming:      true,
+            format:         "openai",
+            requiresApiKey: false,
+            docsURL:        "https://ollama.com"
         }
     };
 
@@ -181,7 +182,7 @@ define(function (require, exports, module) {
         const timeoutMs   = overrides.timeoutMs   !== undefined ? overrides.timeoutMs   : prefs.get("requestTimeoutMs");
         const config      = get(providerId);
 
-        if (!apiKey || !apiKey.trim()) {
+        if (config.requiresApiKey !== false && (!apiKey || !apiKey.trim())) {
             throw new Error("API key not configured. Please set it in extension settings.");
         }
         if (!config) {

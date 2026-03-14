@@ -27,6 +27,7 @@ define(function (require, exports, module) {
             <div class="vibe-panel-header">
                 <span class="vibe-panel-title">🤖 AI Assistant</span>
                 <div class="vibe-header-actions">
+                    <button class="vibe-clear-btn" title="Clear chat">🗑</button>
                     <button class="vibe-settings-btn" title="Settings">⚙</button>
                     <button class="vibe-close-btn" title="Close panel">×</button>
                 </div>
@@ -70,10 +71,7 @@ define(function (require, exports, module) {
                             <kbd>Ctrl+I</kbd> <span>Ask AI</span>
                         </div>
                         <div class="vibe-shortcut">
-                            <kbd>Ctrl+Shift+Space</kbd> <span>Complete</span>
-                        </div>
-                        <div class="vibe-shortcut">
-                            <kbd>Ctrl+Shift+R</kbd> <span>Refactor</span>
+                            <kbd>Ctrl+Shift+R</kbd> <span>Refactor selection</span>
                         </div>
                     </div>
                 </div>
@@ -126,13 +124,17 @@ define(function (require, exports, module) {
         };
         const icon = iconMap[type] || "💬";
         
+        const contentHtml = type === "ai"
+            ? renderMarkdown(String(content))
+            : escapeHtml(String(content));
+
         const $message = $(`
             <div class="vibe-message vibe-message-${type}">
                 <div class="vibe-message-header">
                     <span class="vibe-message-icon">${icon}</span>
                     <span class="vibe-message-time">${timestamp}</span>
                 </div>
-                <div class="vibe-message-content">${escapeHtml(String(content))}</div>
+                <div class="vibe-message-content">${contentHtml}</div>
             </div>
         `);
 
@@ -173,8 +175,7 @@ define(function (require, exports, module) {
     }
 
     function updateStreamingAIMessage(streamingMessage, content) {
-        const safeContent = String(content || "");
-        streamingMessage.$content.text(safeContent);
+        streamingMessage.$content.html(renderMarkdown(String(content || "")));
 
         const $messagesContainer = $panel.find("#vibe-messages");
         $messagesContainer.scrollTop($messagesContainer[0].scrollHeight);
@@ -309,6 +310,32 @@ define(function (require, exports, module) {
         showSettings();
     }
 
+    /**
+     * Clear all chat messages and reset to the welcome screen.
+     */
+    function handleClearChat() {
+        messages = [];
+        panelContext = {};
+        const $messagesContainer = $panel.find("#vibe-messages");
+        $messagesContainer.empty();
+        $messagesContainer.append(`
+            <div class="vibe-welcome-message">
+                <div class="vibe-welcome-icon">🎯</div>
+                <h3>Welcome to Vibe Coding!</h3>
+                <p>Ask me anything about your code, request completions, or get refactoring suggestions.</p>
+                <div class="vibe-shortcuts">
+                    <div class="vibe-shortcut">
+                        <kbd>Ctrl+I</kbd> <span>Ask AI</span>
+                    </div>
+                    <div class="vibe-shortcut">
+                        <kbd>Ctrl+Shift+R</kbd> <span>Refactor selection</span>
+                    </div>
+                </div>
+            </div>
+        `);
+        updateContextCount();
+    }
+
     function handleProviderChange() {
         const provider = $panel.find("#vibe-provider").val();
         const currentModel = $panel.find("#vibe-model").val();
@@ -411,9 +438,46 @@ define(function (require, exports, module) {
      * Escape HTML to prevent XSS
      */
     function escapeHtml(text) {
-        const div = document.createElement('div');
+        const div = document.createElement("div");
         div.textContent = text;
         return div.innerHTML;
+    }
+
+    /**
+     * Apply inline markdown (inline code, bold, newlines) to an already-escaped string.
+     * @param {string} html - HTML-escaped text
+     * @returns {string}
+     */
+    function _renderInline(html) {
+        if (!html) return "";
+        // Inline code — backticks are not HTML-escaped, so this works directly
+        html = html.replace(/`([^`\n]+)`/g, "<code class=\"vibe-inline-code\">$1</code>");
+        // Bold
+        html = html.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+        // Newlines
+        html = html.replace(/\n/g, "<br>");
+        return html;
+    }
+
+    /**
+     * Render a markdown string to safe HTML.
+     * Handles fenced code blocks (``` ``` ```), inline code, bold, and newlines.
+     * @param {string} text - Raw markdown text
+     * @returns {string} HTML string
+     */
+    function renderMarkdown(text) {
+        if (!text) return "";
+        const codeBlockRegex = /```(\w*)\n?([\s\S]*?)```/g;
+        let result = "";
+        let lastIdx = 0;
+        let m;
+        while ((m = codeBlockRegex.exec(text)) !== null) {
+            result += _renderInline(escapeHtml(text.slice(lastIdx, m.index)));
+            result += `<pre class="vibe-code-block"><code>${escapeHtml(m[2])}</code></pre>`;
+            lastIdx = codeBlockRegex.lastIndex;
+        }
+        result += _renderInline(escapeHtml(text.slice(lastIdx)));
+        return result;
     }
 
     /**
@@ -444,6 +508,11 @@ define(function (require, exports, module) {
                 ? `${context.selectedText.slice(0, maxPreview)}\n...`
                 : context.selectedText;
             addMessage(`Contexto carregado (${context.language || "text"}):\n${truncatedCode}`, "system");
+        }
+
+        // In refactor mode, pre-fill the input with a refactoring request
+        if (context && context.refactorMode && context.selectedText) {
+            $panel.find("#vibe-input").val("Refactor the selected code to be cleaner and more idiomatic.");
         }
     }
 
@@ -539,6 +608,7 @@ define(function (require, exports, module) {
             }
         });
         
+        $panel.find(".vibe-clear-btn").on("click", handleClearChat);
         $panel.find(".vibe-settings-btn").on("click", toggleSettings);
         $panel.find("#vibe-provider").on("change", handleProviderChange);
         $panel.find("#vibe-save-settings-btn").on("click", handleSaveSettings);
