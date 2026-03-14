@@ -143,23 +143,21 @@ define(function (require, exports, module) {
 
         async _buildTreeString(dirPath, indent, depth, maxDepth) {
             if (depth >= maxDepth) return "";
-            
+
             let result = "";
             const entries = await this._readDirectory(dirPath);
-            
             entries.sort((a, b) => (b.isDirectory - a.isDirectory) || a.name.localeCompare(b.name));
 
-            for (let i = 0; i < entries.length; i++) {
-                const entry = entries[i];
-                if (this.shouldIgnore(entry.fullPath)) continue;
+            const visible = entries.filter(e => !this.shouldIgnore(e.fullPath));
 
-                const isLast = i === entries.length - 1;
+            for (let i = 0; i < visible.length; i++) {
+                const entry = visible[i];
+                const isLast = i === visible.length - 1;
                 const connector = isLast ? "└── " : "├── ";
                 const dirIcon = entry.isDirectory ? "📁 " : "";
-                
-                result += indent + connector + dirIcon + entry.name + "
-";
-                
+
+                result += indent + connector + dirIcon + entry.name + "\n";
+
                 if (entry.isDirectory) {
                     const nextIndent = indent + (isLast ? "    " : "│   ");
                     result += await this._buildTreeString(entry.fullPath, nextIndent, depth + 1, maxDepth);

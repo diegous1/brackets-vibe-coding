@@ -257,8 +257,14 @@
     border-radius: 8px;
     font-size: 13px;
     line-height: 1.6;
-    white-space: pre-wrap;
     word-wrap: break-word;
+    overflow-x: auto;
+}
+
+/* Preserve whitespace for user and system messages (plain text) */
+.vibe-message-user .vibe-message-content,
+.vibe-message-system .vibe-message-content {
+    white-space: pre-wrap;
 }
 
 .vibe-message-user .vibe-message-content {
@@ -461,6 +467,61 @@
 
 .vibe-messages-container::-webkit-scrollbar-thumb:hover {
     background: #4e4e4e;
+}
+
+/* Clear chat button */
+.vibe-clear-btn {
+    background: transparent;
+    border: none;
+    color: #8e8e8e;
+    font-size: 14px;
+    cursor: pointer;
+    width: 24px;
+    height: 24px;
+    line-height: 24px;
+    text-align: center;
+    transition: all 0.2s;
+}
+
+.vibe-clear-btn:hover {
+    color: #e07070;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+}
+
+/* Markdown code blocks */
+.vibe-code-block {
+    background: #141414;
+    border: 1px solid #444;
+    border-radius: 4px;
+    padding: 10px 12px;
+    overflow-x: auto;
+    margin: 8px 0;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre;
+    color: #ce9178;
+}
+
+.vibe-code-block code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+    font-family: inherit;
+    font-size: inherit;
+}
+
+/* Inline code */
+.vibe-inline-code {
+    background: #141414;
+    border: 1px solid #444;
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 12px;
+    color: #ce9178;
 }
 
 /* Responsive adjustments */
