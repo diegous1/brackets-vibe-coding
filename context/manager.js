@@ -55,30 +55,19 @@ define(function (require, exports, module) {
         }
 
         /**
-         * Builds the context string including the project tree and selected files.
+         * Builds the context string for selected files only.
+         * The project tree is handled separately by main.js / getEditorContext().
+         * @returns {Promise<string>} Empty string if no files are selected.
          */
         async buildContext() {
-            const scanner = _getScanner();
-            const tree = await scanner.generateFileTree();
-            let context = `PROJECT STRUCTURE:
-${tree}
+            if (this.selectedFiles.length === 0) return "";
 
----
-
-`;
-
+            let context = "ADDITIONAL CONTEXT FILES:\n\n";
             for (const path of this.selectedFiles) {
                 const content = this.fileContents.get(path);
                 const processedContent = this._chunkText(content);
-                context += `FILE: ${path}
-CONTENT:
-${processedContent}
-
----
-
-`;
+                context += `FILE: ${path}\nCONTENT:\n${processedContent}\n\n---\n\n`;
             }
-
             return context;
         }
 
