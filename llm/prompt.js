@@ -42,6 +42,31 @@ define(function (require, exports, module) {
             "Refactor the provided code to be cleaner, more readable, and idiomatic. " +
             "Do not include markdown fences, explanations, or commentary. " +
             "Output only the refactored source code."
+        ),
+
+        /**
+         * Plan agent — produces a Markdown checklist of implementation steps.
+         */
+        plan: (
+            "You are a software architect. Break down the task into a numbered checklist " +
+            "of concrete implementation steps. Use Markdown checkboxes (- [ ]). " +
+            "Each step should be actionable by a developer in a single focused session. " +
+            "Be specific: name files, functions, or components when possible."
+        ),
+
+        /**
+         * Code agent — produces filepath+content blocks for the apply engine.
+         */
+        code: (
+            "You are an expert coding assistant. When creating or modifying files, " +
+            "always use this exact format for each file:\n\n" +
+            "// filepath: path/to/file.ext\n" +
+            "```lang\n" +
+            "file content here\n" +
+            "```\n\n" +
+            "Use one block per file. For deletions, use an empty block. " +
+            "Never include explanations inside code blocks — put them before or after. " +
+            "Paths should be relative to the project root."
         )
     };
 
@@ -226,5 +251,70 @@ define(function (require, exports, module) {
         return result;
     }
 
-    module.exports = { system, completion, refactor, chat, normalize };
+    /**
+     * Build the messages array for a plan-mode request.
+     * The LLM will respond with a Markdown checklist of implementation steps.
+     *
+     * @param {object} editorContext
+     * @param {string} userMessage
+     * @param {Array}  [history=[]]
+     * @returns {{system: string, messages: Array}}
+     */
+    function plan(editorContext, userMessage, history) {
+        editorContext = editorContext || {};
+        history       = history       || [];
+        const { language, fileName, additionalContext } = editorContext;
+
+        const preamble = [];
+        if (fileName) {
+            preamble.push(`Working on: **${fileName}**${language && language !== "Unknown" ? ` (${language})` : ""}`);
+        }
+        if (additionalContext && additionalContext.trim()) {
+            preamble.push(`Additional context files:${additionalContext}`);
+        }
+
+        const prefix       = preamble.length ? preamble.join("\n\n") + "\n\n" : "";
+        const fullMessage  = prefix + userMessage;
+        const messages     = [...history, { role: "user", content: fullMessage }];
+
+        return { system: SYSTEM_PROMPTS.plan, messages };
+    }
+
+    /**
+     * Build the messages array for a code-mode request.
+     * The LLM will respond with filepath+content blocks for each file.
+     *
+     * @param {object} editorContext
+     * @param {string} userMessage
+     * @param {Array}  [history=[]]
+     * @returns {{system: string, messages: Array}}
+     */
+    function code(editorContext, userMessage, history) {
+        editorContext = editorContext || {};
+        history       = history       || [];
+        const { fullText, selectedText, language, fileName, additionalContext } = editorContext;
+
+        const parts = [];
+        if (fileName) {
+            parts.push(`Currently editing: **${fileName}**${language && language !== "Unknown" ? ` (${language})` : ""}`);
+        }
+        if (selectedText && selectedText.trim()) {
+            parts.push(`Selected code:\n\`\`\`\n${selectedText}\n\`\`\``);
+        } else if (fullText && fullText.trim()) {
+            const preview  = fullText.substring(0, 1500);
+            const truncated = fullText.length > 1500 ? "\n... [truncated]" : "";
+            parts.push(`Current file content:\n\`\`\`\n${preview}${truncated}\n\`\`\``);
+        }
+        if (additionalContext && additionalContext.trim()) {
+            parts.push(`Additional context files:${additionalContext}`);
+        }
+
+        const preamble    = parts.length ? parts.join("\n\n") + "\n\n" : "";
+        const fullMessage = preamble + userMessage;
+        const messages    = [...history, { role: "user", content: fullMessage }];
+
+        return { system: SYSTEM_PROMPTS.code, messages };
+    }
+
+    module.exports = { system, completion, refactor, chat, plan, code, normalize };
 });
