@@ -1,6 +1,8 @@
 /*
  * AI Chat Panel UI
- * Creates a sidebar panel for AI interactions
+ * Creates a sidebar panel for AI interactions.
+ * Phase D: agentic mode toggle (Chat / Plan / Code), apply buttons,
+ *          and inline feedback for file operations.
  */
 
 define(function (require, exports, module) {
@@ -12,15 +14,19 @@ define(function (require, exports, module) {
     const LLMClient        = require("llm/client");
     const SettingsDialog   = require("ui/settings-dialog");
     const provider         = require("llm/provider");
+    const AgentRouter      = require("agent/router");
+    const AgentParser      = require("agent/parser");
+    const AgentApply       = require("agent/apply");
 
     const PANEL_ID             = "vibe-coding-panel";
     const PANEL_DEFAULT_HEIGHT = 320;
 
     let $panel;
     let panel;
-    let messages       = [];
-    let panelContext   = {};
+    let messages          = [];
+    let panelContext      = {};
     let isRequestInFlight = false;
+    let currentMode       = "auto"; // "auto" | "plan" | "code" | "answer"
 
     // HTML template for the panel
     const panelHTML = `
@@ -32,6 +38,12 @@ define(function (require, exports, module) {
                     <button class="vibe-settings-btn" title="Settings">⚙</button>
                     <button class="vibe-close-btn" title="Close panel">×</button>
                 </div>
+            </div>
+            <div class="vibe-mode-toggle">
+                <button class="vibe-mode-btn active" data-mode="auto" title="Detect intent automatically">Auto</button>
+                <button class="vibe-mode-btn" data-mode="answer" title="Chat / Answer mode">Chat</button>
+                <button class="vibe-mode-btn" data-mode="plan" title="Plan / breakdown mode">Plan</button>
+                <button class="vibe-mode-btn" data-mode="code" title="Code generation mode">Code</button>
             </div>
             <div class="vibe-messages-container" id="vibe-messages">
                 <div class="vibe-welcome-message">
@@ -85,20 +97,16 @@ define(function (require, exports, module) {
         }
 
         const $messagesContainer = $panel.find("#vibe-messages");
-        if (!$messagesContainer.length) {
-            return;
-        }
+        if (!$messagesContainer.length) return;
 
         const $welcomeMessage = $messagesContainer.find(".vibe-welcome-message");
-
-        // Remove welcome message on first interaction
         if ($welcomeMessage.length && messages.length === 0) {
             $welcomeMessage.fadeOut(300, function() { $(this).remove(); });
         }
 
         const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        const iconMap = { user: "👤", ai: "🤖", system: "⚠️" };
-        const icon    = iconMap[type] || "💬";
+        const iconMap   = { user: "👤", ai: "🤖", system: "⚠️" };
+        const icon      = iconMap[type] || "💬";
 
         const contentHtml = type === "ai"
             ? renderMarkdown(String(content))
@@ -116,8 +124,6 @@ define(function (require, exports, module) {
 
         $messagesContainer.append($message);
         $message.hide().fadeIn(300);
-
-        // Scroll to bottom
         $messagesContainer.scrollTop($messagesContainer[0].scrollHeight);
 
         messages.push({ content, type, timestamp });
@@ -128,9 +134,9 @@ define(function (require, exports, module) {
      */
     function createStreamingAIMessage() {
         const $messagesContainer = $panel.find("#vibe-messages");
+        const timestamp          = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-        const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        const $message  = $(`
+        const $message = $(`
             <div class="vibe-message vibe-message-ai vibe-streaming">
                 <div class="vibe-message-header">
                     <span class="vibe-message-icon">🤖</span>
@@ -143,11 +149,7 @@ define(function (require, exports, module) {
         $messagesContainer.append($message);
         $messagesContainer.scrollTop($messagesContainer[0].scrollHeight);
 
-        return {
-            $message,
-            $content: $message.find(".vibe-message-content"),
-            timestamp
-        };
+        return { $message, $content: $message.find(".vibe-message-content"), timestamp };
     }
 
     function updateStreamingAIMessage(streamingMessage, content) {
@@ -171,10 +173,7 @@ define(function (require, exports, module) {
         return messages
             .filter(msg => msg.type === "user" || msg.type === "ai")
             .slice(-limit)
-            .map(msg => ({
-                role:    msg.type === "ai" ? "assistant" : "user",
-                content: msg.content
-            }));
+            .map(msg => ({ role: msg.type === "ai" ? "assistant" : "user", content: msg.content }));
     }
 
     /**
@@ -182,17 +181,122 @@ define(function (require, exports, module) {
      */
     function setPendingState(pending) {
         isRequestInFlight = pending;
-        const $input   = $panel.find("#vibe-input");
-        const $sendBtn = $panel.find("#vibe-send-btn");
-        $input.prop("disabled", pending);
-        $sendBtn.prop("disabled", pending);
+        $panel.find("#vibe-input").prop("disabled", pending);
+        $panel.find("#vibe-send-btn").prop("disabled", pending);
     }
 
-    // ─── Settings (modal) ────────────────────────────────────────────────────
+    // ─── Apply bar ────────────────────────────────────────────────────────────
+
+    /**
+     * Render the apply bar after a code-agent response containing file blocks.
+     * Appended below the streaming message element.
+     *
+     * @param {jQuery} $afterMsg - The AI message element to append after
+     * @param {Array}  blocks    - Parsed file blocks
+     */
+    function _renderApplyBar($afterMsg, blocks) {
+        if (!blocks || !blocks.length) return;
+
+        const $messagesContainer = $panel.find("#vibe-messages");
+        const count  = blocks.length;
+        const label  = count === 1 ? "1 arquivo detectado" : `${count} arquivo(s) detectado(s)`;
+
+        // Build per-file buttons
+        let fileBtns = "";
+        blocks.forEach((block, i) => {
+            const icon = block.delete ? "🗑" : "📄";
+            fileBtns += `<button class="vibe-apply-single" data-index="${i}">${icon} ${block.filepath}</button>`;
+        });
+
+        const $bar = $(`
+            <div class="vibe-apply-bar">
+                <span class="vibe-apply-info">${label}</span>
+                <div class="vibe-apply-files">${fileBtns}</div>
+                <button class="vibe-apply-all-btn">Aplicar tudo</button>
+            </div>
+        `);
+
+        $afterMsg.after($bar);
+
+        // Single-file apply
+        $bar.find(".vibe-apply-single").on("click", async function () {
+            const idx   = parseInt($(this).data("index"), 10);
+            const block = blocks[idx];
+            $(this).prop("disabled", true).text("⏳ " + block.filepath);
+            const result = await AgentApply.applyBlock(block);
+            _showApplyFeedback($bar, result);
+            $(this).text((result.success ? "✅ " : "❌ ") + block.filepath);
+        });
+
+        // Apply all (non-delete)
+        $bar.find(".vibe-apply-all-btn").on("click", async function () {
+            $(this).prop("disabled", true).text("⏳ Aplicando…");
+            const { applied, failed } = await AgentApply.applyAll(blocks);
+            const msg = applied.length
+                ? `✅ ${applied.length} arquivo(s) aplicado(s).`
+                : "";
+            const errMsg = failed.length
+                ? ` ❌ ${failed.length} erro(s).`
+                : "";
+            $(this).text("Aplicar tudo").prop("disabled", false);
+            _appendFeedbackLine($bar, msg + errMsg);
+
+            // Refresh individual buttons
+            applied.forEach(r => {
+                $bar.find(`.vibe-apply-single[data-index]`).each(function () {
+                    const idx = parseInt($(this).data("index"), 10);
+                    if (blocks[idx] && blocks[idx].filepath === r.filepath) {
+                        $(this).text("✅ " + r.filepath).prop("disabled", true);
+                    }
+                });
+            });
+        });
+
+        $messagesContainer.scrollTop($messagesContainer[0].scrollHeight);
+    }
+
+    /**
+     * Show inline feedback for a single apply result.
+     * @param {jQuery} $bar
+     * @param {{success, action, filepath, error}} result
+     * @private
+     */
+    function _showApplyFeedback($bar, result) {
+        const text = result.success
+            ? `✅ ${result.filepath} ${result.action}`
+            : `❌ ${result.filepath}: ${result.error || "erro"}`;
+        _appendFeedbackLine($bar, text);
+    }
+
+    /**
+     * Append a single feedback line inside the apply bar.
+     * @private
+     */
+    function _appendFeedbackLine($bar, text) {
+        let $feedback = $bar.find(".vibe-apply-feedback");
+        if (!$feedback.length) {
+            $feedback = $('<div class="vibe-apply-feedback"></div>');
+            $bar.append($feedback);
+        }
+        $feedback.append(`<div>${text}</div>`);
+    }
+
+    // ─── Mode toggle ─────────────────────────────────────────────────────────
+
+    /**
+     * Set the active mode and update the toggle button UI.
+     * @param {string} mode  "auto" | "answer" | "plan" | "code"
+     */
+    function _setMode(mode) {
+        currentMode = mode;
+        $panel.find(".vibe-mode-btn").removeClass("active");
+        $panel.find(`.vibe-mode-btn[data-mode="${mode}"]`).addClass("active");
+    }
+
+    // ─── Settings / footer ───────────────────────────────────────────────────
 
     /**
      * Open the settings modal dialog.
-     * After the dialog closes, refresh the provider footer.
      */
     function openSettingsDialog() {
         if (!panel) createPanel();
@@ -201,8 +305,6 @@ define(function (require, exports, module) {
             updateProviderFooter();
         });
     }
-
-    // ─── Provider footer ─────────────────────────────────────────────────────
 
     /**
      * Update the provider/model indicator in the panel footer.
@@ -246,37 +348,90 @@ define(function (require, exports, module) {
     }
 
     /**
-     * Handle send message
+     * Resolve the effective mode for a request:
+     * - manual modes are used as-is
+     * - "auto" uses AgentRouter.classify(), but falls back to "answer" on error
+     *
+     * @param {string} message
+     * @param {object} editorContext
+     * @returns {Promise<string>}
+     * @private
+     */
+    async function _resolveMode(message, editorContext) {
+        if (currentMode !== "auto") return currentMode;
+        try {
+            return await AgentRouter.classify(message, editorContext);
+        } catch (e) {
+            return "answer";
+        }
+    }
+
+    /**
+     * Handle send message — routes through agent modes when needed.
      */
     async function handleSendMessage() {
         if (isRequestInFlight) return;
 
         const $input  = $panel.find("#vibe-input");
         const message = $input.val().trim();
-
         if (!message) return;
 
         const history = getConversationHistory();
 
         addMessage(message, "user");
         $input.val("");
-
         setPendingState(true);
+
         const streamingMessage = createStreamingAIMessage();
         let streamedResponse   = "";
 
         try {
-            streamedResponse = await LLMClient.streamChat(message, {
-                ...panelContext,
-                history
-            }, {
-                onToken: (token, fullContent) => {
-                    if (!token && !fullContent) return;
-                    streamedResponse = fullContent || `${streamedResponse}${token || ""}`;
-                    updateStreamingAIMessage(streamingMessage, streamedResponse);
-                }
-            });
+            const editorContext = { ...panelContext };
+            const effectiveMode = await _resolveMode(message, editorContext);
+
+            // Show mode badge if auto-detected
+            if (currentMode === "auto" && effectiveMode !== "answer") {
+                streamingMessage.$message.find(".vibe-message-header").append(
+                    `<span class="vibe-mode-badge">${effectiveMode}</span>`
+                );
+            }
+
+            const onToken = (token, fullContent) => {
+                if (!token && !fullContent) return;
+                streamedResponse = fullContent || `${streamedResponse}${token || ""}`;
+                updateStreamingAIMessage(streamingMessage, streamedResponse);
+            };
+
+            if (effectiveMode === "plan" || effectiveMode === "code") {
+                // Build the prompt payload and pass system + messages directly
+                const Prompt  = require("llm/prompt");
+                const payload = effectiveMode === "plan"
+                    ? Prompt.plan(editorContext, message, history)
+                    : Prompt.code(editorContext, message, history);
+
+                streamedResponse = await LLMClient.streamChat(message, {
+                    ...editorContext,
+                    _messages:       payload.messages,
+                    _systemOverride: payload.system
+                }, { onToken });
+            } else {
+                // Default chat mode
+                streamedResponse = await LLMClient.streamChat(message, {
+                    ...editorContext,
+                    history
+                }, { onToken });
+            }
+
             finalizeStreamingAIMessage(streamingMessage, streamedResponse);
+
+            // If code mode and response has file blocks, show the apply bar
+            if (effectiveMode === "code") {
+                const blocks = AgentParser.parseFileBlocks(streamedResponse);
+                if (blocks.length) {
+                    _renderApplyBar(streamingMessage.$message, blocks);
+                }
+            }
+
         } catch (error) {
             streamingMessage.$message.remove();
             const details = error && error.message ? error.message : "Erro desconhecido";
@@ -290,20 +445,12 @@ define(function (require, exports, module) {
 
     // ─── Markdown / HTML ─────────────────────────────────────────────────────
 
-    /**
-     * Escape HTML to prevent XSS
-     */
     function escapeHtml(text) {
         const div = document.createElement("div");
         div.textContent = text;
         return div.innerHTML;
     }
 
-    /**
-     * Apply inline markdown (inline code, bold, newlines) to an already-escaped string.
-     * @param {string} html - HTML-escaped text
-     * @returns {string}
-     */
     function _renderInline(html) {
         if (!html) return "";
         html = html.replace(/`([^`\n]+)`/g, "<code class=\"vibe-inline-code\">$1</code>");
@@ -312,12 +459,6 @@ define(function (require, exports, module) {
         return html;
     }
 
-    /**
-     * Render a markdown string to safe HTML.
-     * Handles fenced code blocks, inline code, bold, and newlines.
-     * @param {string} text - Raw markdown text
-     * @returns {string} HTML string
-     */
     function renderMarkdown(text) {
         if (!text) return "";
         const codeBlockRegex = /```(\w*)\n?([\s\S]*?)```/g;
@@ -335,52 +476,35 @@ define(function (require, exports, module) {
 
     // ─── Panel lifecycle ─────────────────────────────────────────────────────
 
-    /**
-     * Show the panel
-     */
     function show(context) {
-        if (!panel) {
-            createPanel();
-        }
+        if (!panel) createPanel();
 
         if (context && typeof context === "object") {
             panelContext = { ...panelContext, ...context };
         }
 
-        if (!panel.isVisible()) {
-            panel.show();
-        }
+        if (!panel.isVisible()) panel.show();
         updateContextCount();
         updateProviderFooter();
         $panel.find("#vibe-input").focus();
 
-        // If code selection was provided, show a compact preview in chat
         if (context && context.selectedText) {
-            const maxPreview   = 500;
+            const maxPreview    = 500;
             const truncatedCode = context.selectedText.length > maxPreview
                 ? `${context.selectedText.slice(0, maxPreview)}\n...`
                 : context.selectedText;
             addMessage(`Contexto carregado (${context.language || "text"}):\n${truncatedCode}`, "system");
         }
 
-        // In refactor mode, pre-fill the input with a refactoring request
         if (context && context.refactorMode && context.selectedText) {
             $panel.find("#vibe-input").val("Refactor the selected code to be cleaner and more idiomatic.");
         }
     }
 
-    /**
-     * Hide the panel
-     */
     function hide() {
-        if (panel && panel.isVisible()) {
-            panel.hide();
-        }
+        if (panel && panel.isVisible()) panel.hide();
     }
 
-    /**
-     * Toggle panel visibility
-     */
     function toggle() {
         if (panel && panel.isVisible()) {
             hide();
@@ -391,9 +515,6 @@ define(function (require, exports, module) {
 
     // ─── Context toolbar ─────────────────────────────────────────────────────
 
-    /**
-     * Update the context file count in the toolbar
-     */
     function updateContextCount() {
         if (!$panel || !$panel.find("#vibe-context-count").length) return;
         try {
@@ -408,9 +529,6 @@ define(function (require, exports, module) {
         }
     }
 
-    /**
-     * Handle Add current file to context
-     */
     function handleAddCurrentFile() {
         if (CommandManager) {
             CommandManager.execute("vibe-coding.addCurrentFileToContext");
@@ -418,9 +536,6 @@ define(function (require, exports, module) {
         }
     }
 
-    /**
-     * Handle Add files... (open selector)
-     */
     async function handleAddFiles() {
         try {
             const Selector       = require("context/selector");
@@ -438,23 +553,20 @@ define(function (require, exports, module) {
 
     // ─── Panel creation ──────────────────────────────────────────────────────
 
-    /**
-     * Create and initialize the panel
-     */
     function createPanel() {
-        // Load CSS
         ExtensionUtils.loadStyleSheet(module, "styles.css");
 
-        // Create panel
         $panel = $(panelHTML);
         panel  = WorkspaceManager.createBottomPanel(PANEL_ID, $panel, PANEL_DEFAULT_HEIGHT);
-
-        // Make resizable
         $panel.resizable({ handles: "n", minHeight: 200, maxHeight: 600 });
 
-        // Event listeners
-        $panel.find("#vibe-send-btn").on("click", handleSendMessage);
+        // Mode toggle
+        $panel.find(".vibe-mode-btn").on("click", function () {
+            _setMode($(this).data("mode"));
+        });
 
+        // Chat input
+        $panel.find("#vibe-send-btn").on("click", handleSendMessage);
         $panel.find("#vibe-input").on("keydown", function (e) {
             if (e.ctrlKey && (e.key === "Enter" || e.keyCode === 13)) {
                 e.preventDefault();
@@ -462,11 +574,13 @@ define(function (require, exports, module) {
             }
         });
 
+        // Header buttons
         $panel.find(".vibe-clear-btn").on("click", handleClearChat);
         $panel.find(".vibe-settings-btn").on("click", openSettingsDialog);
         $panel.find("#vibe-provider-indicator").on("click", openSettingsDialog);
         $panel.find(".vibe-close-btn").on("click", hide);
 
+        // Context toolbar
         $panel.find("#vibe-add-current-file-btn").on("click", handleAddCurrentFile);
         $panel.find("#vibe-add-files-btn").on("click", handleAddFiles);
 

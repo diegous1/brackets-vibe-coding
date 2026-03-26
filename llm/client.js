@@ -53,17 +53,21 @@ define(function (require, exports, module) {
         return { ...base, "Authorization": `Bearer ${apiKey}` };
     }
 
-    function _buildDynamicSystemPrompt(projectTree) {
-        return projectTree ? `${BASE_SYSTEM_PROMPT}
+    function _buildDynamicSystemPrompt(projectTree, systemOverride) {
+        const base = systemOverride || BASE_SYSTEM_PROMPT;
+        return projectTree ? `${base}
 
 You are working on a project with the following structure:
-${projectTree}` : BASE_SYSTEM_PROMPT;
+${projectTree}` : base;
     }
 
     async function _streamChatInternal(options, onChunk) {
         const { provider: providerId, apiKey, model, temperature, maxTokens, timeoutMs, messages, contextData } = options;
         const config = options.config || PROVIDERS[providerId];
-        const systemPrompt = _buildDynamicSystemPrompt(contextData?.projectTree);
+        const systemPrompt = _buildDynamicSystemPrompt(
+            contextData && contextData.projectTree,
+            contextData && contextData._systemOverride
+        );
         const endpoint = getEndpoint(providerId, config);
 
         const body = buildRequest(providerId, {
@@ -170,25 +174,32 @@ ${projectTree}` : BASE_SYSTEM_PROMPT;
 
     async function streamChat(message, context, callbacks) {
         const history = (context && context.history) || [];
-        const userContent = (context && context.additionalContext)
-            ? `${message}\n\n---\nContext:\n${context.additionalContext}`
-            : message;
-        const messages = [
-            ...history.map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
-            { role: "user", content: userContent }
-        ];
+
+        // Support pre-built message arrays (used by plan/code agent modes)
+        let messages;
+        if (context && context._messages) {
+            messages = context._messages;
+        } else {
+            const userContent = (context && context.additionalContext)
+                ? `${message}\n\n---\nContext:\n${context.additionalContext}`
+                : message;
+            messages = [
+                ...history.map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
+                { role: "user", content: userContent }
+            ];
+        }
+
         const requestConfig = provider.resolve();
-        const contextData = { projectTree: context && context.projectTree };
+        const contextData   = {
+            projectTree:     context && context.projectTree,
+            _systemOverride: context && context._systemOverride
+        };
         let fullContent = "";
         const onChunk = (chunk) => {
             fullContent += chunk || "";
             if (callbacks && callbacks.onToken) callbacks.onToken(chunk, fullContent);
         };
-        await _streamChatInternal({
-            ...requestConfig,
-            messages,
-            contextData
-        }, onChunk);
+        await _streamChatInternal({ ...requestConfig, messages, contextData }, onChunk);
         if (callbacks && callbacks.onToken) callbacks.onToken(null, fullContent);
         return fullContent;
     }
