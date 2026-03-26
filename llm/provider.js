@@ -19,12 +19,14 @@ define(function (require, exports, module) {
 
     /**
      * @typedef {Object} ProviderConfig
-     * @property {string}   name        - Human-readable label
-     * @property {string}   baseURL     - REST base URL (no trailing slash)
-     * @property {string[]} models      - Suggested model ids for the UI
-     * @property {boolean}  [streaming] - Whether the provider supports SSE streaming
-     * @property {string}   [format]    - Request format: "openai" | "anthropic" (default: "openai")
-     * @property {string}   [docsURL]   - Link to API key / docs page
+     * @property {string}   name             - Human-readable label
+     * @property {string}   baseURL          - REST base URL (no trailing slash)
+     * @property {string[]} models           - Suggested model ids for the UI
+     * @property {boolean}  [streaming]      - Whether the provider supports SSE streaming
+     * @property {string}   [format]         - Request format: "openai" | "anthropic" (default: "openai")
+     * @property {string}   [docsURL]        - Link to API key / docs page
+     * @property {boolean}  [requiresApiKey] - Set to false for providers that don't need a key (e.g. Ollama)
+     * @property {boolean}  [dynamicModels]  - If true, models list is fetched dynamically from the API
      */
 
     /** @type {Object.<string, ProviderConfig>} */
@@ -69,6 +71,15 @@ define(function (require, exports, module) {
             format:         "openai",
             requiresApiKey: false,
             docsURL:        "https://ollama.com"
+        },
+        opencode: {
+            name:          "OpenCode",
+            baseURL:       "https://api.opencode.ai/v1",
+            models:        [],
+            streaming:     true,
+            format:        "openai",
+            dynamicModels: true,
+            docsURL:       "https://opencode.ai"
         }
     };
 
@@ -76,12 +87,39 @@ define(function (require, exports, module) {
 
     // Define defaults (idempotent — safe to call multiple times)
     prefs.definePreference("provider",          "string",  "openai");
-    prefs.definePreference("apiKey",             "string",  "");
-    prefs.definePreference("model",              "string",  "gpt-4o-mini");
-    prefs.definePreference("temperature",        "number",  0.7);
-    prefs.definePreference("maxTokens",          "number",  2000);
-    prefs.definePreference("requestTimeoutMs",   "number",  30000);
-    prefs.definePreference("customBaseURL",      "string",  "");
+    prefs.definePreference("model",             "string",  "gpt-4o-mini");
+    prefs.definePreference("temperature",       "number",  0.7);
+    prefs.definePreference("maxTokens",         "number",  2000);
+    prefs.definePreference("requestTimeoutMs",  "number",  30000);
+    prefs.definePreference("customBaseURL",     "string",  "");
+    // Multi-key map: { openai: "sk-...", anthropic: "sk-ant-...", ... }
+    prefs.definePreference("providerKeys",      "object",  {});
+    // Legacy single-key preference — kept for migration only
+    prefs.definePreference("apiKey",            "string",  "");
+
+    // ─── Migration ────────────────────────────────────────────────────────────
+
+    /**
+     * One-time migration: copy the old single `apiKey` pref into `providerKeys`
+     * under the currently-active provider, then clear the legacy pref.
+     * @private
+     */
+    function _migrateApiKey() {
+        const legacyKey = prefs.get("apiKey");
+        if (!legacyKey || !legacyKey.trim()) return;
+
+        const activeProviderId = prefs.get("provider") || "openai";
+        const keys = prefs.get("providerKeys") || {};
+
+        if (!keys[activeProviderId]) {
+            keys[activeProviderId] = legacyKey.trim();
+            prefs.set("providerKeys", keys);
+        }
+        prefs.set("apiKey", "");
+    }
+
+    // Run migration on module load
+    _migrateApiKey();
 
     // ─── Public API ─────────────────────────────────────────────────────────────
 
@@ -134,21 +172,62 @@ define(function (require, exports, module) {
 
     /**
      * Return the list of model ids for a given provider.
+     * For providers with dynamicModels=true, returns the stored dynamic list
+     * (populated by llm/client.js after fetching /models).
      * @param {string} providerId
      * @returns {string[]}
      */
     function getModels(providerId) {
         const config = get(providerId);
-        return config ? config.models : [];
+        if (!config) return [];
+        if (config.dynamicModels) {
+            const stored = prefs.get("dynamicModels_" + providerId);
+            if (stored && stored.length) return stored;
+        }
+        return config.models || [];
     }
 
     /**
-     * Check whether the API key preference is set (non-empty).
+     * Persist a dynamically-fetched model list for a provider.
+     * Called by llm/client.js after a successful GET /models.
+     * @param {string}   providerId
+     * @param {string[]} models
+     */
+    function setDynamicModels(providerId, models) {
+        prefs.definePreference("dynamicModels_" + providerId, "array", []);
+        prefs.set("dynamicModels_" + providerId, models);
+    }
+
+    /**
+     * Get the API key for a specific provider (or the active one if omitted).
+     * Reads from the multi-key map `providerKeys`.
+     * @param {string} [providerId] - defaults to the active provider
+     * @returns {string}
+     */
+    function getApiKey(providerId) {
+        const pid  = providerId || getActive();
+        const keys = prefs.get("providerKeys") || {};
+        return (keys[pid] || "").trim();
+    }
+
+    /**
+     * Save the API key for a specific provider into the multi-key map.
+     * @param {string} providerId
+     * @param {string} key
+     */
+    function updateKey(providerId, key) {
+        const keys = prefs.get("providerKeys") || {};
+        keys[providerId] = String(key || "").trim();
+        prefs.set("providerKeys", keys);
+    }
+
+    /**
+     * Check whether an API key is set for the given provider (or the active one).
+     * @param {string} [providerId]
      * @returns {boolean}
      */
-    function hasApiKey() {
-        const key = prefs.get("apiKey");
-        return typeof key === "string" && key.trim().length > 0;
+    function hasApiKey(providerId) {
+        return getApiKey(providerId).length > 0;
     }
 
     /**
@@ -175,18 +254,20 @@ define(function (require, exports, module) {
         overrides = overrides || {};
 
         const providerId  = getActive();
-        const apiKey      = prefs.get("apiKey");
+        const config      = get(providerId);
+
+        if (!config) {
+            throw new Error(`Unknown provider: ${providerId}`);
+        }
+
+        const apiKey      = getApiKey(providerId);
         const model       = overrides.model       !== undefined ? overrides.model       : prefs.get("model");
         const temperature = overrides.temperature !== undefined ? overrides.temperature : prefs.get("temperature");
         const maxTokens   = overrides.maxTokens   !== undefined ? overrides.maxTokens   : prefs.get("maxTokens");
         const timeoutMs   = overrides.timeoutMs   !== undefined ? overrides.timeoutMs   : prefs.get("requestTimeoutMs");
-        const config      = get(providerId);
 
-        if (config.requiresApiKey !== false && (!apiKey || !apiKey.trim())) {
+        if (config.requiresApiKey !== false && !apiKey) {
             throw new Error("API key not configured. Please set it in extension settings.");
-        }
-        if (!config) {
-            throw new Error(`Unknown provider: ${providerId}`);
         }
 
         // Apply custom base URL if configured
@@ -211,6 +292,9 @@ define(function (require, exports, module) {
         getActiveConfig,
         getBaseURL,
         getModels,
+        setDynamicModels,
+        getApiKey,
+        updateKey,
         hasApiKey,
         resolve,
         listIds
