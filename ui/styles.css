@@ -524,6 +524,126 @@
     color: #ce9178;
 }
 
+/* Mode toggle bar */
+.vibe-mode-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px;
+    background: #252526;
+    border-bottom: 1px solid #3e3e3e;
+}
+
+.vibe-mode-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: #8e8e8e;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 3px 10px;
+    border-radius: 4px;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.vibe-mode-btn:hover {
+    color: #d4d4d4;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.vibe-mode-btn.active {
+    color: #9bc7ea;
+    border-color: #007acc;
+    background: rgba(0, 122, 204, 0.12);
+}
+
+/* Mode badge shown on auto-detected mode */
+.vibe-mode-badge {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #9bc7ea;
+    background: rgba(0, 122, 204, 0.18);
+    border: 1px solid #007acc;
+    border-radius: 4px;
+    padding: 1px 6px;
+    margin-left: 8px;
+}
+
+/* Apply bar (shown after code-agent responses) */
+.vibe-apply-bar {
+    margin: -8px 0 12px 24px;
+    padding: 8px 10px;
+    background: #1a2a3a;
+    border: 1px solid #2a4a6a;
+    border-radius: 6px;
+    font-size: 12px;
+}
+
+.vibe-apply-info {
+    display: block;
+    color: #9bc7ea;
+    font-size: 11px;
+    margin-bottom: 6px;
+}
+
+.vibe-apply-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.vibe-apply-single {
+    background: #2d3e4e;
+    color: #d4d4d4;
+    border: 1px solid #3e5060;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background 0.15s;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vibe-apply-single:hover {
+    background: #3a5070;
+}
+
+.vibe-apply-single:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.vibe-apply-all-btn {
+    background: #0e639c;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.vibe-apply-all-btn:hover {
+    background: #1177bb;
+}
+
+.vibe-apply-all-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.vibe-apply-feedback {
+    margin-top: 6px;
+    font-size: 11px;
+    color: #a0b8c0;
+    line-height: 1.6;
+}
+
 /* Provider footer */
 .vibe-provider-footer {
     display: flex;
