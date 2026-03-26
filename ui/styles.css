@@ -524,6 +524,116 @@
     color: #ce9178;
 }
 
+/* Provider footer */
+.vibe-provider-footer {
+    display: flex;
+    align-items: center;
+    padding: 4px 12px;
+    background: #252526;
+    border-top: 1px solid #3e3e3e;
+}
+
+.vibe-provider-indicator {
+    background: transparent;
+    border: none;
+    color: #6e6e6e;
+    font-size: 11px;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: color 0.2s, background 0.2s;
+}
+
+.vibe-provider-indicator:hover {
+    color: #d4d4d4;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+/* Settings modal body (injected into Phoenix dialog) */
+.vibe-settings-modal-body {
+    min-width: 540px;
+    padding: 4px 0;
+}
+
+.vibe-modal-top-row {
+    display: flex;
+    gap: 12px;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.vibe-modal-field {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 120px;
+}
+
+.vibe-modal-field-sm {
+    max-width: 110px;
+    flex: 0 0 110px;
+}
+
+.vibe-modal-label {
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.vibe-modal-keys-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.vibe-modal-keys-table th,
+.vibe-modal-keys-table td {
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.vibe-modal-keys-table th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.vibe-modal-keys-table tbody tr:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.vibe-modal-provider-name {
+    white-space: nowrap;
+    font-weight: 600;
+    min-width: 110px;
+}
+
+.vibe-modal-docs-link {
+    margin-left: 6px;
+    font-size: 11px;
+    text-decoration: none;
+    opacity: 0.6;
+}
+
+.vibe-modal-docs-link:hover {
+    opacity: 1;
+}
+
+.vibe-modal-no-key {
+    font-size: 11px;
+    opacity: 0.5;
+    font-style: italic;
+}
+
+.vibe-modal-status {
+    text-align: center;
+    min-width: 32px;
+    font-size: 14px;
+}
+
 /* Responsive adjustments */
 @media (max-height: 400px) {
     .vibe-welcome-message {
