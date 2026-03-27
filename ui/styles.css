@@ -524,6 +524,236 @@
     color: #ce9178;
 }
 
+/* Mode toggle bar */
+.vibe-mode-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 12px;
+    background: #252526;
+    border-bottom: 1px solid #3e3e3e;
+}
+
+.vibe-mode-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: #8e8e8e;
+    font-size: 12px;
+    cursor: pointer;
+    padding: 3px 10px;
+    border-radius: 4px;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.vibe-mode-btn:hover {
+    color: #d4d4d4;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.vibe-mode-btn.active {
+    color: #9bc7ea;
+    border-color: #007acc;
+    background: rgba(0, 122, 204, 0.12);
+}
+
+/* Mode badge shown on auto-detected mode */
+.vibe-mode-badge {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #9bc7ea;
+    background: rgba(0, 122, 204, 0.18);
+    border: 1px solid #007acc;
+    border-radius: 4px;
+    padding: 1px 6px;
+    margin-left: 8px;
+}
+
+/* Apply bar (shown after code-agent responses) */
+.vibe-apply-bar {
+    margin: -8px 0 12px 24px;
+    padding: 8px 10px;
+    background: #1a2a3a;
+    border: 1px solid #2a4a6a;
+    border-radius: 6px;
+    font-size: 12px;
+}
+
+.vibe-apply-info {
+    display: block;
+    color: #9bc7ea;
+    font-size: 11px;
+    margin-bottom: 6px;
+}
+
+.vibe-apply-files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.vibe-apply-single {
+    background: #2d3e4e;
+    color: #d4d4d4;
+    border: 1px solid #3e5060;
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background 0.15s;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vibe-apply-single:hover {
+    background: #3a5070;
+}
+
+.vibe-apply-single:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.vibe-apply-all-btn {
+    background: #0e639c;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.vibe-apply-all-btn:hover {
+    background: #1177bb;
+}
+
+.vibe-apply-all-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.vibe-apply-feedback {
+    margin-top: 6px;
+    font-size: 11px;
+    color: #a0b8c0;
+    line-height: 1.6;
+}
+
+/* Provider footer */
+.vibe-provider-footer {
+    display: flex;
+    align-items: center;
+    padding: 4px 12px;
+    background: #252526;
+    border-top: 1px solid #3e3e3e;
+}
+
+.vibe-provider-indicator {
+    background: transparent;
+    border: none;
+    color: #6e6e6e;
+    font-size: 11px;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: color 0.2s, background 0.2s;
+}
+
+.vibe-provider-indicator:hover {
+    color: #d4d4d4;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+/* Settings modal body (injected into Phoenix dialog) */
+.vibe-settings-modal-body {
+    min-width: 540px;
+    padding: 4px 0;
+}
+
+.vibe-modal-top-row {
+    display: flex;
+    gap: 12px;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.vibe-modal-field {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 120px;
+}
+
+.vibe-modal-field-sm {
+    max-width: 110px;
+    flex: 0 0 110px;
+}
+
+.vibe-modal-label {
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.vibe-modal-keys-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+
+.vibe-modal-keys-table th,
+.vibe-modal-keys-table td {
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: middle;
+}
+
+.vibe-modal-keys-table th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+}
+
+.vibe-modal-keys-table tbody tr:hover {
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.vibe-modal-provider-name {
+    white-space: nowrap;
+    font-weight: 600;
+    min-width: 110px;
+}
+
+.vibe-modal-docs-link {
+    margin-left: 6px;
+    font-size: 11px;
+    text-decoration: none;
+    opacity: 0.6;
+}
+
+.vibe-modal-docs-link:hover {
+    opacity: 1;
+}
+
+.vibe-modal-no-key {
+    font-size: 11px;
+    opacity: 0.5;
+    font-style: italic;
+}
+
+.vibe-modal-status {
+    text-align: center;
+    min-width: 32px;
+    font-size: 14px;
+}
+
 /* Responsive adjustments */
 @media (max-height: 400px) {
     .vibe-welcome-message {
