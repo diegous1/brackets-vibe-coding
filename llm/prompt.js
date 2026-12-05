@@ -55,7 +55,7 @@ define(function (require, exports, module) {
         ),
 
         /**
-         * Code agent — produces filepath+content blocks for the apply engine.
+         * Code agent — produces code suggestions for manual review.
          */
         code: (
             "You are an expert coding assistant. When creating or modifying files, " +
@@ -64,7 +64,7 @@ define(function (require, exports, module) {
             "```lang\n" +
             "file content here\n" +
             "```\n\n" +
-            "Use one block per file. For deletions, use an empty block. " +
+            "Use one block per file. Explain any suggested deletions in prose. " +
             "Never include explanations inside code blocks — put them before or after. " +
             "Paths should be relative to the project root."
         )

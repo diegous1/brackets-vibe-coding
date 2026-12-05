@@ -1,129 +1,28 @@
-# 🎯 Brackets (Phoenix) Vibe Coding
+# Phoenix Vibe Coding
 
-AI-powered vibe coding extension for Phoenix Code - experience Cursor or GitHub Copilot-like functionality with seamless LLM integration.
+**Experimental release.** The chat has been tested with simulated provider responses. A real API request and installation through the standard editor flow have not yet been verified.
 
-## Features
+An experimental AI assistant for the Phoenix Code editor. I built it to learn how Phoenix Code extensions work and to practice directing AI coding agents through implementation, code review, and verification.
 
-- **🤖 Ask AI**: Chat with AI about your code using `Ctrl+I`
-- **⚡ Smart Completion**: Context-aware code completion with `Ctrl+Shift+Space`
-- **🔧 AI Refactoring**: Refactor selected code intelligently with `Ctrl+Shift+R`
-- **🌍 Multi-LLM Support**: Works with OpenAI, Anthropic, Groq, and other providers
+## Try the development build
 
-## Installation
+1. Clone `https://github.com/diegous1/brackets-vibe-coding.git` and check out the revision you want to test.
+2. Open the checkout as a folder at [create.phcode.dev](https://create.phcode.dev).
+3. Choose **Debug → Load Project As Extension**, then open a sample project.
+4. Open **View → Ask AI** or use the AI button on the editor toolbar. Open the gear menu and configure OpenAI. This release exposes GPT-4o mini.
+5. Use a sample project with fictional data. Select code or attach a file in the chat toolbar and send a question. Review and copy suggestions into the editor if you want to use them.
 
-### From Phoenix Code (Recommended)
+The extension sends your message, recent chat history, selected text and attached file content to the configured provider. The toolbar shows the selection and attachments for the next message. Clear the chat to clear history and context. Keys are stored in Phoenix Code extension preferences. Provider requests can incur charges.
 
-1. Open Phoenix Code at `https://create.phcode.dev`
-2. Go to `File > Extension Manager`
-3. Search for "Phoenix Vibe Coding"
-4. Click Install
+## What the experiment covers
 
-### Development Installation
+- An AMD extension that uses the editor's commands, dialogs, project events and file APIs.
+- A chat panel with streaming responses, explicit file context and optional planning and code modes.
+- Code suggestions for manual review and copying. The panel does not write or delete files.
+- Automated checks for script syntax, fragmented streaming and project context boundaries.
 
-1. Clone this repository:
-   ```bash
-   git clone https://github.com/diegous1/phoenix-vibe-coding.git
-   ```
+Run `npm test` with Node.js 22 or 24. The tests use fictional content and a simulated provider. This repository's v0.2.0 release is historical. The author does not plan further maintenance. Forks are welcome under the [MIT license](LICENSE).
 
-2. Open Phoenix Code at `https://create.phcode.dev`
+## How AI agents were used
 
-3. Select `Debug > Load Project As Extension`
-
-4. Choose the cloned folder
-
-5. The extension is now loaded! Try `Ctrl+I` to start.
-
-## Configuration
-
-You'll need an API key from your preferred LLM provider:
-
-- **OpenAI**: Get it at https://platform.openai.com/api-keys
-- **Anthropic**: Get it at https://console.anthropic.com/
-- **Groq**: Get it at https://console.groq.com/
-
-Add your API key in Phoenix Code settings under "Vibe Coding".
-
-You can also open in-extension settings via:
-- `Edit > AI Settings`
-- or the `⚙` button in the AI panel (`Ctrl+I`)
-
-## Usage
-
-### Ask AI (`Ctrl+I`)
-
-Open a chat panel to ask questions about your code, get explanations, or request implementations.
-
-### Complete Code (`Ctrl+Shift+Space`)
-
-Place your cursor where you want completion and press the hotkey. The AI will suggest code based on context.
-
-### Refactor (`Ctrl+Shift+R`)
-
-Select code you want to refactor and press the hotkey. The AI will suggest improvements.
-
-## Architecture
-
-```
-phoenix-vibe-coding/
-├── main.js              # Extension entry point
-├── llm/                 # LLM client modules
-│   ├── client.js        # Main LLM interface
-│   ├── openai.js        # OpenAI provider
-│   ├── anthropic.js     # Anthropic provider
-│   └── groq.js          # Groq provider
-├── ui/                  # UI components
-│   ├── panel.js         # Chat panel
-│   └── styles.css       # Styles
-├── package.json         # Extension manifest
-└── README.md            # This file
-```
-
-## Development
-
-### Hot Reload
-
-After making changes, press `Debug > Reload With Extensions` to test.
-
-### Debugging
-
-Open browser DevTools (F12) to see console logs and errors.
-
-### Contributing
-
-Contributions are welcome! Please:
-
-1. Fork the repo
-2. Create a feature branch
-3. Make your changes
-4. Submit a pull request
-
-## Roadmap
-
-- [x] Basic extension structure
-- [x] Command registration and shortcuts
-- [x] LLM client implementation
-- [x] Chat UI panel
-- [x] Code completion
-- [x] Refactoring support
-- [ ] Settings panel
-- [ ] Multi-language support
-- [x] Streaming responses
-- [x] Context management
-
-## License
-
-MIT License - see [LICENSE](LICENSE) file for details.
-
-## Links
-
-- **Repository**: https://github.com/diegous1/phoenix-vibe-coding
-- **Phoenix Code**: https://phcode.dev
-- **Documentation**: https://docs.phcode.dev
-
-## Credits
-
-Built with ❤️ using [Phoenix Code](https://phcode.dev)
-
----
-
-**Star ⭐ this repo if you find it useful!**
+The agents helped implement the editor integration and audit it before sharing. One example is streaming. Review showed that the same event produced text when delivered in one piece and produced nothing when split across reads. The fix preserves partial lines between reads. An automated test now splits a response across reads, including inside a multibyte character, and checks that the complete text arrives.

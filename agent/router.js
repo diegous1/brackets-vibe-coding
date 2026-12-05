@@ -71,7 +71,7 @@ define(function (require, exports, module) {
         }
 
         try {
-            const res  = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body) });
+            const res  = await fetch(endpoint, { method: "POST", headers, body: JSON.stringify(body), signal: AbortSignal.timeout(resolved.timeoutMs) });
             if (!res.ok) return "answer";
             const json = await res.json();
 

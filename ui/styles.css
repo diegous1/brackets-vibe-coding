@@ -14,6 +14,31 @@
     border-top: 1px solid #3e3e3e;
 }
 
+/* Toolbar icon button */
+#vibe-toolbar-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 6px 0;
+    color: rgba(255, 255, 255, 0.6);
+    text-decoration: none;
+    transition: color 0.15s;
+}
+
+#vibe-toolbar-btn:hover,
+#vibe-toolbar-btn.active {
+    color: #ffffff;
+}
+
+#vibe-toolbar-btn.active {
+    color: #4fc3f7;
+}
+
+#vibe-toolbar-btn svg {
+    display: block;
+}
+
 /* Panel header */
 .vibe-panel-header {
     display: flex;
@@ -769,4 +794,228 @@
     .vibe-settings-grid {
         grid-template-columns: 1fr;
     }
+}
+/* Independent dock: keep Phoenix's own right offsets and panel resizing intact. */
+.main-view {
+    --vibe-chat-dock-width: clamp(280px, 26vw, 380px);
+}
+
+.main-view > .vibe-chat-dock {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: var(--vibe-chat-dock-width);
+    z-index: 14;
+    overflow: hidden;
+}
+
+.main-view > .vibe-chat-dock[hidden] {
+    display: none;
+}
+
+.vibe-chat-dock > .vibe-coding-panel {
+    box-sizing: border-box;
+    border-top: 0;
+    border-left: 1px solid #3e3e3e;
+    min-width: 0;
+    min-height: 0;
+}
+
+@media (min-width: 1000px) {
+    .main-view.vibe-chat-dock-open > .content,
+    .main-view.vibe-chat-dock-open > #main-toolbar {
+        margin-right: var(--vibe-chat-dock-width);
+    }
+}
+
+@media (max-width: 999px) {
+    /* Keep the editor and preview usable in a narrow window. */
+    .main-view > .vibe-chat-dock {
+        width: min(var(--vibe-chat-dock-width), 100%);
+        box-shadow: -8px 0 24px #0005;
+    }
+}
+
+/* Chat panel */
+.vibe-coding-panel {
+    background: #202123;
+    color: #ececec;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.vibe-icon {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: currentColor;
+    vertical-align: middle;
+    pointer-events: none;
+}
+
+.vibe-panel-header {
+    min-height: 56px;
+    padding: 0 16px;
+    background: transparent;
+    border-bottom: 1px solid #34363a;
+}
+
+.vibe-panel-title {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #f1f1f1;
+}
+
+.vibe-panel-title .vibe-icon { color: #a8b8c2; }
+.vibe-header-actions { display: flex; align-items: center; gap: 2px; }
+.vibe-header-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #b9bdc1;
+    cursor: pointer;
+}
+.vibe-header-actions button:hover { background: #36383b; color: #fff; }
+.vibe-header-actions .vibe-icon { width: 18px; height: 18px; }
+
+.vibe-mode-toggle {
+    padding: 10px 14px;
+    gap: 3px;
+    background: transparent;
+    border-bottom: 1px solid #34363a;
+    overflow-x: auto;
+    flex-shrink: 0;
+}
+.vibe-mode-btn { padding: 5px 10px; color: #b2b5b9; border: 0; border-radius: 7px; }
+.vibe-mode-btn.active { background: #3a3d40; color: #fff; }
+
+.vibe-messages-container { padding: 20px 16px; background: transparent; }
+.vibe-welcome-message { padding: 48px 12px; color: #b9bdc1; }
+.vibe-welcome-message h3 { color: #f1f1f1; font-size: 16px; }
+.vibe-welcome-icon .vibe-icon { width: 32px; height: 32px; color: #a8b8c2; }
+.vibe-message { margin-bottom: 20px; }
+.vibe-message-header { color: #aeb3b8; margin-bottom: 7px; }
+.vibe-message-icon .vibe-icon { width: 17px; height: 17px; }
+.vibe-message-content { line-height: 1.6; overflow-wrap: anywhere; }
+.vibe-message-user .vibe-message-content {
+    background: #383b3e;
+    border: 0;
+    border-radius: 16px 16px 4px 16px;
+    color: #f1f1f1;
+}
+.vibe-message-ai .vibe-message-content { background: transparent; border: 0; padding: 0; color: #ececec; }
+.vibe-code-block { color: #e4e6e7; background: #171819; border-color: #3b3d40; border-radius: 8px; white-space: pre; overflow-x: auto; }
+.vibe-inline-code { color: #ececec; background: #35373a; border: 0; }
+
+.vibe-context-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 14px 4px;
+    background: transparent;
+    border: 0;
+}
+.vibe-context-label { color: #b7bbc0; }
+.vibe-context-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 30px;
+    padding: 4px 8px;
+    color: #d8dadd;
+    background: #303235;
+    border: 1px solid #46494c;
+    border-radius: 8px;
+}
+.vibe-context-btn .vibe-icon { width: 15px; height: 15px; }
+.vibe-context-count { flex-basis: 100%; color: #bfc3c7; overflow-wrap: anywhere; }
+
+
+.vibe-coding-panel .vibe-input-container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 36px;
+    grid-template-rows: auto 36px;
+    gap: 4px 8px;
+    margin: 8px 14px 4px;
+    padding: 12px;
+    background: #303235;
+    border: 1px solid #505358;
+    border-radius: 18px;
+}
+.vibe-coding-panel .vibe-input-container:focus-within {
+    border-color: #81868a;
+}
+.vibe-coding-panel .vibe-input-container textarea.vibe-input,
+.vibe-coding-panel .vibe-input-container textarea.vibe-input:focus {
+    grid-column: 1 / -1;
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    max-height: 160px;
+    margin: 0;
+    padding: 2px 3px;
+    resize: none;
+    background: transparent !important;
+    color: #f2f2f2 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    outline: none;
+    font: inherit;
+    line-height: 1.5;
+}
+.vibe-coding-panel .vibe-input::placeholder { color: #b3b7bb; opacity: 1; }
+.vibe-coding-panel .vibe-input-container .vibe-send-btn {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 50% !important;
+    color: #202123;
+    background: #ececec;
+    box-shadow: none;
+    cursor: pointer;
+}
+.vibe-coding-panel .vibe-input-container .vibe-send-btn:hover {
+    background: #fff;
+    transform: none;
+    box-shadow: none;
+}
+.vibe-coding-panel .vibe-input-container .vibe-send-btn:disabled { opacity: .45; }
+.vibe-send-btn .vibe-icon { width: 20px; height: 20px; }
+.vibe-provider-footer { padding: 3px 14px 8px; border: 0; background: transparent; }
+.vibe-provider-indicator { color: #b4b8bc; }
+.vibe-provider-indicator .vibe-icon { width: 13px; height: 13px; }
+
+.vibe-coding-panel button:focus-visible,
+.vibe-settings-modal-body :focus-visible {
+    outline: 2px solid #a9c8da;
+    outline-offset: 2px;
+}
+.vibe-settings-modal-body { min-width: 0; width: min(540px, 100%); overflow-x: auto; }
+.vibe-modal-status .vibe-icon, .vibe-modal-docs-link .vibe-icon { width: 16px; height: 16px; }
+@media (max-width: 400px) {
+    .vibe-panel-header { padding: 0 10px; }
+    .vibe-messages-container { padding: 16px 12px; }
+    .vibe-context-toolbar { padding-inline: 10px; }
+    .vibe-input-container { margin-inline: 10px; }
 }

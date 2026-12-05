@@ -123,7 +123,7 @@ define(function (require, exports, module) {
         // Gather project files (scanner respects .gitignore)
         let filePaths = [];
         try {
-            const files = await Scanner.scanProjectFiles(300);
+            const files = await Scanner.scanProjectFiles(300, path => contextManager.canAttach(path));
             filePaths = files.map(f => f.path);
         } catch (e) {
             console.error("[VibeCoding] FileSelector: error scanning project", e);
@@ -160,7 +160,7 @@ define(function (require, exports, module) {
         // Wait for user action
         const buttonId = await dialog.getPromise();
 
-        if (buttonId !== Dialogs.DIALOG_BTN_OK) {
+        if (ProjectManager.getProjectRoot()?.fullPath !== rootPath || buttonId !== Dialogs.DIALOG_BTN_OK) {
             return { added: 0, skipped: 0 };
         }
 
@@ -168,6 +168,9 @@ define(function (require, exports, module) {
         const checked = Array.from(
             dialogEl.querySelectorAll(".vibe-selector-check:checked")
         ).map(function (cb) { return cb.value; });
+
+        alreadyInContext.filter(path => filePaths.includes(path) && !checked.includes(path))
+            .forEach(path => contextManager.removeFile(path));
 
         // Add to context
         let added   = 0;

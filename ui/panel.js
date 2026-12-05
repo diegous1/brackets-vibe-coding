@@ -15,8 +15,8 @@ define(function (require, exports, module) {
     const SettingsDialog   = require("ui/settings-dialog");
     const provider         = require("llm/provider");
     const AgentRouter      = require("agent/router");
-    const AgentParser      = require("agent/parser");
-    const AgentApply       = require("agent/apply");
+    const icon = require("ui/icons").icon;
+    const ContextManager   = require("context/manager");
 
     const PANEL_ID             = "vibe-coding-panel";
     const PANEL_DEFAULT_HEIGHT = 320;
@@ -26,44 +26,38 @@ define(function (require, exports, module) {
     let messages          = [];
     let panelContext      = {};
     let isRequestInFlight = false;
-    let currentMode       = "auto"; // "auto" | "plan" | "code" | "answer"
+    let projectGeneration = 0;
+    let currentMode       = "answer"; // "auto" | "plan" | "code" | "answer"
 
     // HTML template for the panel
     const panelHTML = `
         <div id="${PANEL_ID}" class="vibe-coding-panel">
             <div class="vibe-panel-header">
-                <span class="vibe-panel-title">🤖 AI Assistant</span>
+                <span class="vibe-panel-title">${icon("assistant")} AI Assistant</span>
                 <div class="vibe-header-actions">
-                    <button class="vibe-clear-btn" title="Clear chat">🗑</button>
-                    <button class="vibe-settings-btn" title="Settings">⚙</button>
-                    <button class="vibe-close-btn" title="Close panel">×</button>
+                    <button class="vibe-clear-btn" title="Clear chat" aria-label="Clear chat">${icon("clear")}</button>
+                    <button class="vibe-settings-btn" title="Settings" aria-label="Settings">${icon("settings")}</button>
+                    <button class="vibe-close-btn" title="Close panel" aria-label="Close panel">${icon("close")}</button>
                 </div>
             </div>
             <div class="vibe-mode-toggle">
-                <button class="vibe-mode-btn active" data-mode="auto" title="Detect intent automatically">Auto</button>
-                <button class="vibe-mode-btn" data-mode="answer" title="Chat / Answer mode">Chat</button>
+                <button class="vibe-mode-btn" data-mode="auto" title="Detect intent automatically">Auto</button>
+                <button class="vibe-mode-btn active" data-mode="answer" title="Chat / Answer mode">Chat</button>
                 <button class="vibe-mode-btn" data-mode="plan" title="Plan / breakdown mode">Plan</button>
                 <button class="vibe-mode-btn" data-mode="code" title="Code generation mode">Code</button>
             </div>
             <div class="vibe-messages-container" id="vibe-messages">
                 <div class="vibe-welcome-message">
-                    <div class="vibe-welcome-icon">🎯</div>
+                    <div class="vibe-welcome-icon">${icon("welcome")}</div>
                     <h3>Welcome to Vibe Coding!</h3>
-                    <p>Ask me anything about your code, request completions, or get refactoring suggestions.</p>
-                    <div class="vibe-shortcuts">
-                        <div class="vibe-shortcut">
-                            <kbd>Ctrl+I</kbd> <span>Ask AI</span>
-                        </div>
-                        <div class="vibe-shortcut">
-                            <kbd>Ctrl+Shift+R</kbd> <span>Refactor selection</span>
-                        </div>
-                    </div>
+                    <p>Ask about selected code or attach files for context.</p>
                 </div>
             </div>
             <div class="vibe-context-toolbar">
                 <span class="vibe-context-label">Context:</span>
-                <button type="button" id="vibe-add-current-file-btn" class="vibe-context-btn" title="Add current file to context">➕ Current file</button>
-                <button type="button" id="vibe-add-files-btn" class="vibe-context-btn" title="Add files to context...">📁 Add files…</button>
+                <button type="button" id="vibe-add-current-file-btn" class="vibe-context-btn" title="Add current file to context">${icon("add")} Current file</button>
+                <button type="button" id="vibe-add-files-btn" class="vibe-context-btn" title="Add files to context...">${icon("folder")} Add files…</button>
+                <button type="button" class="vibe-context-btn vibe-clear-context">Limpar contexto</button>
                 <span id="vibe-context-count" class="vibe-context-count" title="Files in context"></span>
             </div>
             <div class="vibe-input-container">
@@ -73,13 +67,13 @@ define(function (require, exports, module) {
                     placeholder="Ask AI about your code..."
                     rows="3"
                 ></textarea>
-                <button id="vibe-send-btn" class="vibe-send-btn" title="Send (Ctrl+Enter)">
-                    <span class="send-icon">➤</span>
+                <button id="vibe-send-btn" class="vibe-send-btn" title="Send (Ctrl+Enter)" aria-label="Send message">
+                    ${icon("send")}
                 </button>
             </div>
             <div class="vibe-provider-footer">
                 <button type="button" id="vibe-provider-indicator" class="vibe-provider-indicator" title="Abrir configurações">
-                    ● <span id="vibe-provider-label">…</span>
+                    ${icon("provider")} <span id="vibe-provider-label">…</span>
                 </button>
             </div>
         </div>
@@ -92,7 +86,7 @@ define(function (require, exports, module) {
      */
     function addMessage(content, type) {
         type = type || "user";
-        if (!panel) {
+        if (!$panel) {
             createPanel();
         }
 
@@ -105,8 +99,8 @@ define(function (require, exports, module) {
         }
 
         const timestamp = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        const iconMap   = { user: "👤", ai: "🤖", system: "⚠️" };
-        const icon      = iconMap[type] || "💬";
+        const iconMap = { user: "user", ai: "assistant", system: "warning" };
+        const messageIcon = icon(iconMap[type] || "chat");
 
         const contentHtml = type === "ai"
             ? renderMarkdown(String(content))
@@ -115,7 +109,7 @@ define(function (require, exports, module) {
         const $message = $(`
             <div class="vibe-message vibe-message-${type}">
                 <div class="vibe-message-header">
-                    <span class="vibe-message-icon">${icon}</span>
+                    <span class="vibe-message-icon">${messageIcon}</span>
                     <span class="vibe-message-time">${timestamp}</span>
                 </div>
                 <div class="vibe-message-content">${contentHtml}</div>
@@ -139,7 +133,7 @@ define(function (require, exports, module) {
         const $message = $(`
             <div class="vibe-message vibe-message-ai vibe-streaming">
                 <div class="vibe-message-header">
-                    <span class="vibe-message-icon">🤖</span>
+                    <span class="vibe-message-icon">${icon("assistant")}</span>
                     <span class="vibe-message-time">${timestamp}</span>
                 </div>
                 <div class="vibe-message-content"></div>
@@ -185,102 +179,6 @@ define(function (require, exports, module) {
         $panel.find("#vibe-send-btn").prop("disabled", pending);
     }
 
-    // ─── Apply bar ────────────────────────────────────────────────────────────
-
-    /**
-     * Render the apply bar after a code-agent response containing file blocks.
-     * Appended below the streaming message element.
-     *
-     * @param {jQuery} $afterMsg - The AI message element to append after
-     * @param {Array}  blocks    - Parsed file blocks
-     */
-    function _renderApplyBar($afterMsg, blocks) {
-        if (!blocks || !blocks.length) return;
-
-        const $messagesContainer = $panel.find("#vibe-messages");
-        const count  = blocks.length;
-        const label  = count === 1 ? "1 arquivo detectado" : `${count} arquivo(s) detectado(s)`;
-
-        // Build per-file buttons
-        let fileBtns = "";
-        blocks.forEach((block, i) => {
-            const icon = block.delete ? "🗑" : "📄";
-            fileBtns += `<button class="vibe-apply-single" data-index="${i}">${icon} ${block.filepath}</button>`;
-        });
-
-        const $bar = $(`
-            <div class="vibe-apply-bar">
-                <span class="vibe-apply-info">${label}</span>
-                <div class="vibe-apply-files">${fileBtns}</div>
-                <button class="vibe-apply-all-btn">Aplicar tudo</button>
-            </div>
-        `);
-
-        $afterMsg.after($bar);
-
-        // Single-file apply
-        $bar.find(".vibe-apply-single").on("click", async function () {
-            const idx   = parseInt($(this).data("index"), 10);
-            const block = blocks[idx];
-            $(this).prop("disabled", true).text("⏳ " + block.filepath);
-            const result = await AgentApply.applyBlock(block);
-            _showApplyFeedback($bar, result);
-            $(this).text((result.success ? "✅ " : "❌ ") + block.filepath);
-        });
-
-        // Apply all (non-delete)
-        $bar.find(".vibe-apply-all-btn").on("click", async function () {
-            $(this).prop("disabled", true).text("⏳ Aplicando…");
-            const { applied, failed } = await AgentApply.applyAll(blocks);
-            const msg = applied.length
-                ? `✅ ${applied.length} arquivo(s) aplicado(s).`
-                : "";
-            const errMsg = failed.length
-                ? ` ❌ ${failed.length} erro(s).`
-                : "";
-            $(this).text("Aplicar tudo").prop("disabled", false);
-            _appendFeedbackLine($bar, msg + errMsg);
-
-            // Refresh individual buttons
-            applied.forEach(r => {
-                $bar.find(`.vibe-apply-single[data-index]`).each(function () {
-                    const idx = parseInt($(this).data("index"), 10);
-                    if (blocks[idx] && blocks[idx].filepath === r.filepath) {
-                        $(this).text("✅ " + r.filepath).prop("disabled", true);
-                    }
-                });
-            });
-        });
-
-        $messagesContainer.scrollTop($messagesContainer[0].scrollHeight);
-    }
-
-    /**
-     * Show inline feedback for a single apply result.
-     * @param {jQuery} $bar
-     * @param {{success, action, filepath, error}} result
-     * @private
-     */
-    function _showApplyFeedback($bar, result) {
-        const text = result.success
-            ? `✅ ${result.filepath} ${result.action}`
-            : `❌ ${result.filepath}: ${result.error || "erro"}`;
-        _appendFeedbackLine($bar, text);
-    }
-
-    /**
-     * Append a single feedback line inside the apply bar.
-     * @private
-     */
-    function _appendFeedbackLine($bar, text) {
-        let $feedback = $bar.find(".vibe-apply-feedback");
-        if (!$feedback.length) {
-            $feedback = $('<div class="vibe-apply-feedback"></div>');
-            $bar.append($feedback);
-        }
-        $feedback.append(`<div>${text}</div>`);
-    }
-
     // ─── Mode toggle ─────────────────────────────────────────────────────────
 
     /**
@@ -299,8 +197,8 @@ define(function (require, exports, module) {
      * Open the settings modal dialog.
      */
     function openSettingsDialog() {
-        if (!panel) createPanel();
-        if (!panel.isVisible()) panel.show();
+        if (!$panel) createPanel();
+        if (!_isVisible()) _showPanel();
         SettingsDialog.show().done(function () {
             updateProviderFooter();
         });
@@ -325,23 +223,19 @@ define(function (require, exports, module) {
      * Clear all chat messages and reset to the welcome screen.
      */
     function handleClearChat() {
+        projectGeneration++;
+        ContextManager.clear();
+        if (!$panel) return;
+        $panel.find("#vibe-input").val("");
         messages     = [];
         panelContext = {};
         const $messagesContainer = $panel.find("#vibe-messages");
         $messagesContainer.empty();
         $messagesContainer.append(`
             <div class="vibe-welcome-message">
-                <div class="vibe-welcome-icon">🎯</div>
+                <div class="vibe-welcome-icon">${icon("welcome")}</div>
                 <h3>Welcome to Vibe Coding!</h3>
-                <p>Ask me anything about your code, request completions, or get refactoring suggestions.</p>
-                <div class="vibe-shortcuts">
-                    <div class="vibe-shortcut">
-                        <kbd>Ctrl+I</kbd> <span>Ask AI</span>
-                    </div>
-                    <div class="vibe-shortcut">
-                        <kbd>Ctrl+Shift+R</kbd> <span>Refactor selection</span>
-                    </div>
-                </div>
+                <p>Ask about selected code or attach files for context.</p>
             </div>
         `);
         updateContextCount();
@@ -376,6 +270,7 @@ define(function (require, exports, module) {
         const message = $input.val().trim();
         if (!message) return;
 
+        const generation = projectGeneration;
         const history = getConversationHistory();
 
         addMessage(message, "user");
@@ -386,8 +281,10 @@ define(function (require, exports, module) {
         let streamedResponse   = "";
 
         try {
-            const editorContext = { ...panelContext };
+            const editorContext = { ...panelContext, additionalContext: await ContextManager.buildContext() };
+            if (generation !== projectGeneration) return;
             const effectiveMode = await _resolveMode(message, editorContext);
+            if (generation !== projectGeneration) return;
 
             // Show mode badge if auto-detected
             if (currentMode === "auto" && effectiveMode !== "answer") {
@@ -397,7 +294,7 @@ define(function (require, exports, module) {
             }
 
             const onToken = (token, fullContent) => {
-                if (!token && !fullContent) return;
+                if (generation !== projectGeneration || (!token && !fullContent)) return;
                 streamedResponse = fullContent || `${streamedResponse}${token || ""}`;
                 updateStreamingAIMessage(streamingMessage, streamedResponse);
             };
@@ -422,17 +319,10 @@ define(function (require, exports, module) {
                 }, { onToken });
             }
 
-            finalizeStreamingAIMessage(streamingMessage, streamedResponse);
-
-            // If code mode and response has file blocks, show the apply bar
-            if (effectiveMode === "code") {
-                const blocks = AgentParser.parseFileBlocks(streamedResponse);
-                if (blocks.length) {
-                    _renderApplyBar(streamingMessage.$message, blocks);
-                }
-            }
+            if (generation === projectGeneration) finalizeStreamingAIMessage(streamingMessage, streamedResponse);
 
         } catch (error) {
+            if (generation !== projectGeneration) return;
             streamingMessage.$message.remove();
             const details = error && error.message ? error.message : "Erro desconhecido";
             addMessage(`Erro ao consultar o modelo: ${details}`, "system");
@@ -476,14 +366,28 @@ define(function (require, exports, module) {
 
     // ─── Panel lifecycle ─────────────────────────────────────────────────────
 
+    function _isVisible() {
+        return Boolean(panel?.isVisible());
+    }
+
+    function _showPanel() {
+        panel.show();
+        $("#vibe-toolbar-btn").addClass("active");
+    }
+
+    function _hidePanel() {
+        panel?.hide();
+        $("#vibe-toolbar-btn").removeClass("active");
+    }
+
     function show(context) {
-        if (!panel) createPanel();
+        if (!$panel) createPanel();
 
         if (context && typeof context === "object") {
             panelContext = { ...panelContext, ...context };
         }
 
-        if (!panel.isVisible()) panel.show();
+        if (!_isVisible()) _showPanel();
         updateContextCount();
         updateProviderFooter();
         $panel.find("#vibe-input").focus();
@@ -502,11 +406,11 @@ define(function (require, exports, module) {
     }
 
     function hide() {
-        if (panel && panel.isVisible()) panel.hide();
+        _hidePanel();
     }
 
     function toggle() {
-        if (panel && panel.isVisible()) {
+        if (_isVisible()) {
             hide();
         } else {
             show();
@@ -522,7 +426,7 @@ define(function (require, exports, module) {
             const files = ContextManager.getFiles ? ContextManager.getFiles() : [];
             const n = files.length;
             $panel.find("#vibe-context-count")
-                  .text(n > 0 ? n + " file(s)" : "")
+                  .text([panelContext.selectedText ? "Seleção" : "", ...files.map(path => path.split("/").pop())].filter(Boolean).join(", "))
                   .attr("title", n > 0 ? "Files in context: " + n : "No files in context");
         } catch (e) {
             $panel.find("#vibe-context-count").text("").attr("title", "");
@@ -557,8 +461,30 @@ define(function (require, exports, module) {
         ExtensionUtils.loadStyleSheet(module, "styles.css");
 
         $panel = $(panelHTML);
-        panel  = WorkspaceManager.createBottomPanel(PANEL_ID, $panel, PANEL_DEFAULT_HEIGHT);
-        $panel.resizable({ handles: "n", minHeight: 200, maxHeight: 600 });
+
+        const $toolbar = $("#main-toolbar");
+        const $workspace = $toolbar.parent(".main-view");
+        if (!$workspace.length || !$workspace.children(".content").length) {
+            // Other Brackets-based hosts may not have the Phoenix right toolbar.
+            panel = WorkspaceManager.createBottomPanel(PANEL_ID, $panel, PANEL_DEFAULT_HEIGHT);
+        } else {
+            // Phoenix allows only one active plugin panel; leave that slot to Live Preview.
+            const $dock = $('<aside class="vibe-chat-dock" aria-label="AI Assistant" hidden></aside>');
+            $dock.append($panel);
+            $toolbar.after($dock);
+
+            function setDockVisible(visible) {
+                $dock.prop("hidden", !visible);
+                $workspace.toggleClass("vibe-chat-dock-open", visible);
+                WorkspaceManager.recomputeLayout(true);
+            }
+
+            panel = {
+                isVisible: function () { return !$dock.prop("hidden"); },
+                show: function () { setDockVisible(true); },
+                hide: function () { setDockVisible(false); }
+            };
+        }
 
         // Mode toggle
         $panel.find(".vibe-mode-btn").on("click", function () {
@@ -583,11 +509,19 @@ define(function (require, exports, module) {
         // Context toolbar
         $panel.find("#vibe-add-current-file-btn").on("click", handleAddCurrentFile);
         $panel.find("#vibe-add-files-btn").on("click", handleAddFiles);
+        $panel.find(".vibe-clear-context").on("click", () => {
+            ContextManager.clear();
+            panelContext = {};
+            updateContextCount();
+        });
 
         updateProviderFooter();
     }
 
     // Public API
+    exports.isVisible    = _isVisible;
+    exports.refreshContext = updateContextCount;
+    exports.reset        = handleClearChat;
     exports.show         = show;
     exports.showSettings = openSettingsDialog;
     exports.hide         = hide;
