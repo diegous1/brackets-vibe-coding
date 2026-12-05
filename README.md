@@ -2,7 +2,11 @@
 
 **Experimental release.** The chat has been tested with simulated provider responses. A real API request and installation through the standard editor flow have not yet been verified.
 
-An experimental AI assistant for the Phoenix Code editor. I built it to learn how Phoenix Code extensions work and to practice directing AI coding agents through implementation, code review, and verification.
+## About the experiment
+
+This project explores the architecture and APIs of Phoenix Code through a small AI-assisted coding extension. It covers editor integration, selected-file context, a streaming chat interface, and the use of AI coding agents during development and review.
+
+The project is shared as an educational experiment. The author does not plan further maintenance. Anyone interested can fork it and continue independently under the MIT license.
 
 ## Try the development build
 
@@ -21,7 +25,7 @@ The extension sends your message, recent chat history, selected text and attache
 - Code suggestions for manual review and copying. The panel does not write or delete files.
 - Automated checks for script syntax, fragmented streaming and project context boundaries.
 
-Run `npm test` with Node.js 22 or 24. The tests use fictional content and a simulated provider. This repository's v0.2.0 release is historical. The author does not plan further maintenance. Forks are welcome under the [MIT license](LICENSE).
+Run `npm test` with Node.js 22 or 24. The tests use fictional content and a simulated provider. This repository's v0.2.0 release is historical.
 
 ## How AI agents were used
 
