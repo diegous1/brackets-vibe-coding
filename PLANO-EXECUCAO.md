@@ -1,5 +1,7 @@
 # Plano de Execução — Vibe Coding Plugin → Editor AI-First
 
+> Registro histórico do planejamento. Veja o [README](README.md) para o escopo atual.
+
 **Objetivo:** Fechar uma versão estável do plugin para uso pessoal e aprendizado; usar como base para um futuro editor próprio AI-first (competidor do Cursor).  
 **Referências:** [Phoenix Code](https://phcode.io) (Brackets atualizado), [docs.phcode.dev](https://docs.phcode.dev), [extension-node-template](https://github.com/phcode-dev/extension-node-template), [ai-language-inteligence](https://github.com/phcode-dev/ai-language-inteligence), [Cursor Codebase Indexing](https://cursor.com/docs/context/codebase-indexing), [aicore](https://github.com/orgs/aicore/repositories).
 
