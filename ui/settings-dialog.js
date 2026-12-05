@@ -8,6 +8,7 @@ define(function (require, exports, module) {
 
     const Dialogs        = brackets.getModule("widgets/Dialogs");
     const provider       = require("llm/provider");
+    const icon = require("ui/icons").icon;
     const LLMClient      = require("llm/client");
 
     // ─── HTML builder ────────────────────────────────────────────────────────
@@ -38,7 +39,7 @@ define(function (require, exports, module) {
             : `<button type="button" class="btn btn-sm vibe-modal-test-btn" data-provider="${pid}">Testar</button>`;
 
         const docsLink = cfg.docsURL
-            ? `<a href="${cfg.docsURL}" target="_blank" class="vibe-modal-docs-link" title="Obter chave">🔗</a>`
+            ? `<a href="${cfg.docsURL}" target="_blank" class="vibe-modal-docs-link" title="Obter chave" aria-label="Obter chave" rel="noopener noreferrer">${icon("link")}</a>`
             : "";
 
         return `
@@ -46,7 +47,7 @@ define(function (require, exports, module) {
                 <td class="vibe-modal-provider-name">${cfg.name}${docsLink}</td>
                 <td>${inputHtml}</td>
                 <td>${testBtn}</td>
-                <td class="vibe-modal-status" id="vibe-modal-status-${pid}">${hasKey ? "✅" : "—"}</td>
+                <td class="vibe-modal-status" id="vibe-modal-status-${pid}">${hasKey ? icon("success", "Chave configurada") : "—"}</td>
             </tr>`;
     }
 
@@ -72,7 +73,7 @@ define(function (require, exports, module) {
         const models = LLMClient.getModels(activeId);
         models.forEach(m => {
             const selected = m === config.model ? " selected" : "";
-            modelOptions += `<option value="${m}"${selected}>${m}</option>`;
+            modelOptions += $("<option>").val(m).prop("selected", Boolean(selected)).text(m)[0].outerHTML;
         });
 
         // API keys table rows
@@ -149,8 +150,8 @@ define(function (require, exports, module) {
         }
 
         try {
-            const res = await fetch(`${cfg.baseURL}/models`, { headers });
-            if (res.ok) return { ok: true, message: "Válida ✅" };
+            const res = await fetch(`${cfg.baseURL}/models`, { headers, signal: AbortSignal.timeout(10000) });
+            if (res.ok) return { ok: true, message: "Válida" };
             return { ok: false, message: `Inválida (HTTP ${res.status})` };
         } catch (e) {
             return { ok: false, message: "Erro de conexão" };
@@ -164,15 +165,38 @@ define(function (require, exports, module) {
      * @param {jQuery} $dlg - Dialog DOM element
      * @private
      */
+    /**
+     * Populate the model <select> for a given provider.
+     * If the provider has dynamicModels, fetch from API first (shows a loading state).
+     * @param {jQuery} $dlg
+     * @param {string} pid
+     * @private
+     */
+    async function _populateModels($dlg, pid) {
+        const cfg        = provider.get(pid);
+        const $model     = $dlg.find("#vibe-modal-model");
+        const savedModel = $model.data("saved-model") || $model.val();
+
+        if (cfg && cfg.dynamicModels) {
+            $model.empty().append(`<option value="">Carregando modelos…</option>`);
+            await LLMClient.fetchDynamicModels(pid);
+        }
+
+        const models = LLMClient.getModels(pid);
+        $model.empty();
+        if ($dlg.find("#vibe-modal-active-provider").val() !== pid) return;
+        models.forEach(m => $model.append($("<option>").val(m).text(m)));
+        if (savedModel && models.includes(savedModel)) {
+            $model.val(savedModel);
+        } else if (models.length) {
+            $model.val(models[0]);
+        }
+    }
+
     function _bindEvents($dlg) {
         // Provider change → repopulate model select
         $dlg.find("#vibe-modal-active-provider").on("change", function () {
-            const pid    = $(this).val();
-            const models = LLMClient.getModels(pid);
-            const $model = $dlg.find("#vibe-modal-model");
-            $model.empty();
-            models.forEach(m => $model.append(`<option value="${m}">${m}</option>`));
-            if (!$model.val() && models.length) $model.val(models[0]);
+            _populateModels($dlg, $(this).val());
         });
 
         // Test buttons
@@ -184,14 +208,14 @@ define(function (require, exports, module) {
             // Use typed value if present, otherwise fall back to saved key
             const keyToTest = typedKey || provider.getApiKey(pid);
 
-            $status.text("⏳").css("color", "");
+            $status.html(icon("pending", "Testando")).css("color", "");
             $(this).prop("disabled", true);
 
             try {
                 const result = await _testKey(pid, keyToTest);
-                $status.text(result.ok ? "✅" : "❌").css("color", result.ok ? "#6cbf6c" : "#e07070");
+                $status.html(icon(result.ok ? "success" : "error", result.message)).css("color", result.ok ? "#6cbf6c" : "#e07070");
             } catch (e) {
-                $status.text("❌").css("color", "#e07070");
+                $status.html(icon("error", "Erro de conexão")).css("color", "#e07070");
             } finally {
                 $(this).prop("disabled", false);
             }
@@ -206,7 +230,7 @@ define(function (require, exports, module) {
     function _saveSettings($dlg) {
         const activeProvider = $dlg.find("#vibe-modal-active-provider").val();
         const model          = $dlg.find("#vibe-modal-model").val();
-        const temperature    = parseFloat($dlg.find("#vibe-modal-temperature").val()) || 0.7;
+        const temperature    = Number($dlg.find("#vibe-modal-temperature").val());
         const maxTokens      = parseInt($dlg.find("#vibe-modal-max-tokens").val(), 10) || 2000;
 
         // Save each provider key that was filled in
@@ -236,14 +260,27 @@ define(function (require, exports, module) {
             ]
         );
 
-        const $dlg = dialog.getElement();
+        const $dlg   = dialog.getElement();
+        const activeId = LLMClient.getConfig().provider;
         _bindEvents($dlg);
 
-        return dialog.getPromise().done(function (buttonId) {
-            if (buttonId === "vibe-modal-save") {
+        // If the active provider uses dynamic models, fetch them now
+        const activeCfg = provider.get(activeId);
+        if (activeCfg && activeCfg.dynamicModels) {
+            _populateModels($dlg, activeId);
+        }
+
+        // Capture form values on button click (DOM still attached) and persist them.
+        // Cannot rely on dialog.getPromise().done() because Phoenix Code removes the
+        // DOM before the promise resolves, making $dlg reads return empty strings.
+        $dlg.on("click", ".dialog-button", function () {
+            const btnId = $(this).data("button-id");
+            if (btnId === "vibe-modal-save" || $(this).hasClass(Dialogs.DIALOG_BTN_CLASS_PRIMARY)) {
                 _saveSettings($dlg);
             }
         });
+
+        return dialog.getPromise();
     }
 
     module.exports = { show };

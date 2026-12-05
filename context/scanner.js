@@ -74,8 +74,7 @@ define(function (require, exports, module) {
             if (filePath && filePath.endsWith(".min.js")) return true;
             if (!content) return false;
             
-            const lines = content.split("
-");
+            const lines = content.split("\n");
             const avgLineLength = content.length / lines.length;
             const spaceCount = (content.match(/ /g) || []).length;
             const spaceRatio = spaceCount / content.length;
@@ -100,17 +99,17 @@ define(function (require, exports, module) {
             return false;
         }
 
-        async scanProjectFiles(maxFiles = 100) {
+        async scanProjectFiles(maxFiles = 100, canRead = () => true) {
             await this.load();
             const projectRoot = ProjectManager.getProjectRoot();
             if (!projectRoot) return [];
 
             const files = [];
-            await this._scanRecursive(projectRoot.fullPath, files, maxFiles);
+            await this._scanRecursive(projectRoot.fullPath, files, maxFiles, canRead);
             return files;
         }
 
-        async _scanRecursive(dirPath, accumulator, limit) {
+        async _scanRecursive(dirPath, accumulator, limit, canRead) {
             if (accumulator.length >= limit) return;
 
             const entries = await this._readDirectory(dirPath);
@@ -121,8 +120,8 @@ define(function (require, exports, module) {
                 if (this.shouldIgnore(path)) continue;
 
                 if (entry.isDirectory) {
-                    await this._scanRecursive(path, accumulator, limit);
-                } else {
+                    await this._scanRecursive(path, accumulator, limit, canRead);
+                } else if (canRead(path)) {
                     const content = await this._readFile(path);
                     if (!this.isMinified(content, path)) {
                         accumulator.push({ path, content });
@@ -135,8 +134,7 @@ define(function (require, exports, module) {
             const projectRoot = ProjectManager.getProjectRoot();
             if (!projectRoot) return "No project open.";
 
-            let tree = projectRoot.name + "/
-";
+            let tree = projectRoot.name + "/\n";
             tree += await this._buildTreeString(projectRoot.fullPath, "", 0, maxDepth);
             return tree;
         }
@@ -167,8 +165,7 @@ define(function (require, exports, module) {
         }
 
         _parseGitignore(content) {
-            return content.split("
-")
+            return content.split("\n")
                 .map(line => line.trim())
                 .filter(line => line && !line.startsWith("#"));
         }

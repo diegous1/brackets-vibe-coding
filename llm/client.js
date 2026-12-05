@@ -9,12 +9,6 @@ define(function (require, exports, module) {
     const prefs = PreferencesManager.getExtensionPrefs("vibe-coding");
     const provider = require("llm/provider");
 
-    prefs.definePreference("provider",        "string", "openai");
-    prefs.definePreference("model",           "string", "gpt-4o-mini");
-    prefs.definePreference("temperature",     "number", 0.7);
-    prefs.definePreference("maxTokens",       "number", 2000);
-    prefs.definePreference("requestTimeoutMs","number", 30000);
-
     const BASE_SYSTEM_PROMPT = "You are an AI coding assistant integrated into Phoenix Code editor. Help users with code questions, completions, and refactoring. Be concise and practical.";
 
     const PROVIDERS = provider.PROVIDERS || provider.getAll();
@@ -85,11 +79,12 @@ ${projectTree}` : base;
 
             const reader = response.body.getReader();
             const decoder = new TextDecoder();
+            let pending = "";
             while (true) {
                 const { done, value } = await reader.read();
-                if (done) break;
-                const chunk = decoder.decode(value, { stream: true });
-                const lines = chunk.split("\n");
+                pending += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
+                const lines = pending.split("\n");
+                pending = lines.pop();
                 for (const line of lines) {
                     if (!line.startsWith("data: ")) continue;
                     const data = line.slice(6).trim();
@@ -104,6 +99,7 @@ ${projectTree}` : base;
                         }
                     } catch (e) {}
                 }
+                if (done) break;
             }
         } finally {
             clearTimeout(timeoutId);
@@ -125,7 +121,7 @@ ${projectTree}` : base;
 
         try {
             const response = await fetch(`${config.baseURL}/models`, {
-                headers: buildHeaders(providerId, apiKey)
+                headers: buildHeaders(providerId, apiKey), signal: AbortSignal.timeout(10000)
             });
             if (!response.ok) return [];
             const json = await response.json();
@@ -152,7 +148,7 @@ ${projectTree}` : base;
         const activeProvider = provider.getActive();
         return {
             provider:   activeProvider,
-            model:      prefs.get("model"),
+            model:      provider.getModels(activeProvider).includes(prefs.get("model")) ? prefs.get("model") : provider.getModels(activeProvider)[0],
             temperature: prefs.get("temperature"),
             maxTokens:  prefs.get("maxTokens"),
             hasApiKey:  provider.hasApiKey(activeProvider)
@@ -180,9 +176,11 @@ ${projectTree}` : base;
         if (context && context._messages) {
             messages = context._messages;
         } else {
-            const userContent = (context && context.additionalContext)
-                ? `${message}\n\n---\nContext:\n${context.additionalContext}`
-                : message;
+            const userContent = [
+                message,
+                context?.selectedText && "Selected code:\n" + context.selectedText,
+                context?.additionalContext
+            ].filter(Boolean).join("\n\n");
             messages = [
                 ...history.map(m => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content })),
                 { role: "user", content: userContent }

@@ -1,23 +1,45 @@
 {
   "name": "github-diegous1-phoenix-vibe-coding",
   "title": "Phoenix Vibe Coding",
-  "description": "🎯 AI-powered vibe coding extension for Phoenix Code - like Cursor or GitHub Copilot with LLM integration",
-  "version": "0.3.0",
+  "description": "Experimental AI chat and code suggestions for Phoenix Code",
+  "version": "0.3.1",
   "license": "MIT",
   "author": "Diego <https://github.com/diegous1>",
-  "homepage": "https://github.com/diegous1/phoenix-vibe-coding",
+  "homepage": "https://github.com/diegous1/brackets-vibe-coding",
   "engines": {
     "brackets": ">=2.0.0"
   },
   "scripts": {
-    "test": "echo \"No automated tests — extension is loaded and tested inside Phoenix Code\" && exit 0"
+    "test": "node --test test/extension.test.cjs"
   },
-  "nodeConfig": {
-    "nodeIsRequired": false,
-    "main": "node/index.js"
-  },
-  "categories": ["ai", "productivity", "autocomplete"],
-  "keywords": ["ai", "llm", "copilot", "cursor", "autocomplete", "vibe-coding", "openai", "anthropic"],
-  "files": ["main.js", "context/", "llm/", "ui/", "agent/", "node/", "README.md"],
-  "i18n": ["en", "pt-br"]
+  "categories": [
+    "ai",
+    "productivity",
+    "autocomplete"
+  ],
+  "keywords": [
+    "ai",
+    "llm",
+    "copilot",
+    "cursor",
+    "autocomplete",
+    "vibe-coding",
+    "openai",
+    "anthropic"
+  ],
+  "files": [
+    "main.js",
+    "context/",
+    "llm/",
+    "ui/",
+    "agent/",
+    "README.md",
+    "!agent/apply.js",
+    "!agent/parser.js",
+    "!context/scanner.test.js"
+  ],
+  "i18n": [
+    "en",
+    "pt-br"
+  ]
 }

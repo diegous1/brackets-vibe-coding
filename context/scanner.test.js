@@ -9,11 +9,11 @@ define(function (require, exports, module) {
         // Test 1: isMinified
         console.log("--- Test: isMinified ---");
         const minContent = "function a(b,c){return b+c}console.log(a(1,2));".repeat(100);
-        const normalContent = "function add(a, b) {
+        const normalContent = `function add(a, b) {
     return a + b;
 }
 
-console.log(add(1, 2));";
+console.log(add(1, 2));`;
         
         console.log("1. Minified content detected:", scanner.isMinified(minContent, "test.js"));
         console.log("2. Normal content detected:", scanner.isMinified(normalContent, "test.js"));

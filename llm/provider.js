@@ -34,7 +34,7 @@ define(function (require, exports, module) {
         openai: {
             name:      "OpenAI",
             baseURL:   "https://api.openai.com/v1",
-            models:    ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"],
+            models:    ["gpt-4o-mini"],
             streaming: true,
             format:    "openai",
             docsURL:   "https://platform.openai.com/api-keys"
@@ -85,17 +85,20 @@ define(function (require, exports, module) {
 
     // ─── Preference schema ────────────────────────────────────────────────────
 
-    // Define defaults (idempotent — safe to call multiple times)
-    prefs.definePreference("provider",          "string",  "openai");
-    prefs.definePreference("model",             "string",  "gpt-4o-mini");
-    prefs.definePreference("temperature",       "number",  0.7);
-    prefs.definePreference("maxTokens",         "number",  2000);
-    prefs.definePreference("requestTimeoutMs",  "number",  30000);
-    prefs.definePreference("customBaseURL",     "string",  "");
+    function _defPref(name, type, defaultValue) {
+        try { prefs.definePreference(name, type, defaultValue); } catch (e) { /* already defined */ }
+    }
+
+    _defPref("provider",         "string", "openai");
+    _defPref("model",            "string", "gpt-4o-mini");
+    _defPref("temperature",      "number", 0.7);
+    _defPref("maxTokens",        "number", 2000);
+    _defPref("requestTimeoutMs", "number", 30000);
+    _defPref("customBaseURL",    "string", "");
     // Multi-key map: { openai: "sk-...", anthropic: "sk-ant-...", ... }
-    prefs.definePreference("providerKeys",      "object",  {});
+    _defPref("providerKeys",     "object", {});
     // Legacy single-key preference — kept for migration only
-    prefs.definePreference("apiKey",            "string",  "");
+    _defPref("apiKey",           "string", "");
 
     // ─── Migration ────────────────────────────────────────────────────────────
 
@@ -128,7 +131,7 @@ define(function (require, exports, module) {
      * @returns {Object.<string, ProviderConfig>}
      */
     function getAll() {
-        return PROVIDERS;
+        return { openai: PROVIDERS.openai };
     }
 
     /**
@@ -145,7 +148,7 @@ define(function (require, exports, module) {
      * @returns {string}
      */
     function getActive() {
-        return prefs.get("provider");
+        return "openai";
     }
 
     /**
@@ -194,7 +197,7 @@ define(function (require, exports, module) {
      * @param {string[]} models
      */
     function setDynamicModels(providerId, models) {
-        prefs.definePreference("dynamicModels_" + providerId, "array", []);
+        _defPref("dynamicModels_" + providerId, "array", []);
         prefs.set("dynamicModels_" + providerId, models);
     }
 
@@ -261,7 +264,8 @@ define(function (require, exports, module) {
         }
 
         const apiKey      = getApiKey(providerId);
-        const model       = overrides.model       !== undefined ? overrides.model       : prefs.get("model");
+        const savedModel   = prefs.get("model");
+        const model        = overrides.model ?? (config.models.includes(savedModel) ? savedModel : config.models[0]);
         const temperature = overrides.temperature !== undefined ? overrides.temperature : prefs.get("temperature");
         const maxTokens   = overrides.maxTokens   !== undefined ? overrides.maxTokens   : prefs.get("maxTokens");
         const timeoutMs   = overrides.timeoutMs   !== undefined ? overrides.timeoutMs   : prefs.get("requestTimeoutMs");
@@ -270,10 +274,7 @@ define(function (require, exports, module) {
             throw new Error("API key not configured. Please set it in extension settings.");
         }
 
-        // Apply custom base URL if configured
-        const effectiveConfig = { ...config, baseURL: getBaseURL(providerId) };
-
-        return { provider: providerId, apiKey, model, temperature, maxTokens, timeoutMs, config: effectiveConfig };
+        return { provider: providerId, apiKey, model, temperature, maxTokens, timeoutMs, config };
     }
 
     /**
